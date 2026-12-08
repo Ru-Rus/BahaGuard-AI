@@ -54,7 +54,7 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
         int createdCount = 0;
         int mergedCount = 0;
         int skippedCount = 0;
-        int skippedUntrusted = 0;
+        int filteredSourceCount = 0;
         int skippedAlreadyIngested = 0;
 
         var createdList = new List<FloodReportResponseDto>();
@@ -93,8 +93,8 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
             var matchedSource = TrustedSourceRegistry.Match(item, trustedSources);
             if (_options.EnforceTrustedSourcesOnly && matchedSource == null)
             {
-                skippedUntrusted++;
-                _logger.LogDebug("Skipping untrusted news item '{Title}' from source '{Source}' ({Link}).",
+                filteredSourceCount++;
+                _logger.LogDebug("Skipping unverified news item '{Title}' from source '{Source}' ({Link}).",
                     item.Title, item.Source, item.Link);
                 continue;
             }
@@ -164,8 +164,8 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         _logger.LogInformation(
-            "News Ingestion Complete: Polled={Total}, Detected={Detected}, Created={Created}, Merged={Merged}, SkippedNonHazard={Skipped}, SkippedUntrusted={Untrusted}, SkippedCached={Cached}",
-            totalPolled, detected, createdCount, mergedCount, skippedCount, skippedUntrusted, skippedAlreadyIngested);
+            "News Ingestion Complete: Polled={Total}, Detected={Detected}, Created={Created}, Merged={Merged}, SkippedNonHazard={Skipped}, FilteredSources={FilteredSources}, SkippedCached={Cached}",
+            totalPolled, detected, createdCount, mergedCount, skippedCount, filteredSourceCount, skippedAlreadyIngested);
 
         return new NewsIngestionResultDto(
             TotalItemsPolled: totalPolled,
@@ -176,7 +176,7 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
             CreatedReports: createdList,
             MergedReports: mergedList,
             ProcessedAt: DateTimeOffset.UtcNow,
-            ItemsSkippedUntrusted: skippedUntrusted,
+            ItemsSkippedUntrusted: filteredSourceCount,
             ItemsSkippedAlreadyIngested: skippedAlreadyIngested
         );
     }
