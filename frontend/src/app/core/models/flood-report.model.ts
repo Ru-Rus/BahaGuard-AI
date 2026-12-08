@@ -1,5 +1,11 @@
 export type VehicleType = 'All' | 'Motorcycle' | 'Sedan' | 'Suv';
 
+export type HazardType = 'Flood' | 'Fire' | 'Landslide' | 'Earthquake' | 'Roadblock';
+
+export type SeverityLevel = 'Low' | 'Moderate' | 'High' | 'Critical';
+
+export type SourceTier = 'OfficialAgency' | 'AccreditedNews' | 'CitizenReport';
+
 export type DepthCategory = 'Dry' | 'Gutter' | 'HalfTire' | 'Knee' | 'Waist' | 'ChestPlus';
 
 export interface Passability {
@@ -28,6 +34,18 @@ export interface FloodReport {
   createdAt: string;
   expiresAt: string;
   distanceMeters?: number;
+  hazardType?: HazardType;
+  severityLevel?: SeverityLevel;
+  fireAlarmLevel?: string;
+  magnitude?: number;
+  isRoadBlocked?: boolean;
+  sourceTier?: SourceTier;
+  sourceName?: string;
+  sourceDomain?: string;
+  sourceUrl?: string;
+  corroborationCount?: number;
+  isTrending?: boolean;
+  trendScore?: number;
 }
 
 export interface NearbyReportsQuery {
@@ -35,6 +53,8 @@ export interface NearbyReportsQuery {
   lng: number;
   radiusMeters?: number;
   vehicleType?: string;
+  hazardType?: HazardType | 'All';
+  sourceTier?: SourceTier | 'All';
 }
 
 export interface CreateReportRequest {
@@ -45,6 +65,9 @@ export interface CreateReportRequest {
   barangay?: string;
   city?: string;
   photo?: File;
+  hazardType?: HazardType;
+  fireAlarmLevel?: string;
+  isRoadBlocked?: boolean;
 }
 
 export interface VehicleVulnerability {

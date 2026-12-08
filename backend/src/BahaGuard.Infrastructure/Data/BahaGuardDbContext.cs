@@ -83,6 +83,64 @@ public class BahaGuardDbContext : DbContext, IBahaGuardDbContext
 
             entity.Property(e => e.ExpiresAt)
                 .IsRequired();
+
+            entity.Property(e => e.HazardType)
+                .HasMaxLength(30)
+                .HasDefaultValue("Flood")
+                .IsRequired();
+
+            entity.Property(e => e.SeverityLevel)
+                .HasMaxLength(20)
+                .HasDefaultValue("Moderate")
+                .IsRequired();
+
+            entity.Property(e => e.FireAlarmLevel)
+                .HasMaxLength(50);
+
+            entity.Property(e => e.Magnitude);
+
+            entity.Property(e => e.IsRoadBlocked)
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(e => e.SourceTier)
+                .HasMaxLength(30)
+                .HasDefaultValue("CitizenReport")
+                .IsRequired();
+
+            entity.Property(e => e.SourceName)
+                .HasMaxLength(150);
+
+            entity.Property(e => e.SourceDomain)
+                .HasMaxLength(150);
+
+            entity.Property(e => e.SourceUrl)
+                .HasMaxLength(500);
+
+            entity.Property(e => e.CorroborationCount)
+                .HasDefaultValue(1)
+                .IsRequired();
+
+            entity.Property(e => e.IsTrending)
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(e => e.TrendScore)
+                .HasColumnType("decimal(5,2)")
+                .HasDefaultValue(0m)
+                .IsRequired();
+
+            entity.Property(e => e.LastCorroboratedAt);
+
+            // Indexes for multi-hazard filtering, trust tiers, and trending hotspot queries
+            entity.HasIndex(e => new { e.HazardType, e.Status, e.ExpiresAt })
+                .HasDatabaseName("IX_FloodReports_HazardType_Status_ExpiresAt");
+
+            entity.HasIndex(e => new { e.SourceTier, e.Status })
+                .HasDatabaseName("IX_FloodReports_SourceTier_Status");
+
+            entity.HasIndex(e => new { e.IsTrending, e.TrendScore })
+                .HasDatabaseName("IX_FloodReports_IsTrending_TrendScore");
         });
     }
 }

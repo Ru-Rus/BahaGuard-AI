@@ -28,6 +28,12 @@ export class FloodApiService {
     if (query.vehicleType && query.vehicleType !== 'All') {
       params = params.set('vehicleType', query.vehicleType.toLowerCase());
     }
+    if (query.hazardType && query.hazardType !== 'All') {
+      params = params.set('hazardType', query.hazardType);
+    }
+    if (query.sourceTier && query.sourceTier !== 'All') {
+      params = params.set('sourceTier', query.sourceTier);
+    }
 
     return this.http.get<FloodReport[]>(`${this.baseUrl}/reports/nearby`, { params });
   }
@@ -50,6 +56,15 @@ export class FloodApiService {
     }
     if (request.city) {
       formData.append('City', request.city);
+    }
+    if (request.hazardType) {
+      formData.append('HazardType', request.hazardType);
+    }
+    if (request.fireAlarmLevel) {
+      formData.append('FireAlarmLevel', request.fireAlarmLevel);
+    }
+    if (request.isRoadBlocked !== undefined) {
+      formData.append('IsRoadBlocked', String(request.isRoadBlocked));
     }
     if (request.photo) {
       formData.append('Photo', request.photo, request.photo.name);
@@ -77,7 +92,14 @@ export class FloodApiService {
     return this.http.post<NewsIngestionResult>(`${this.baseUrl}/newsalerts/ingest`, {});
   }
 
-  getRecentOfficialAlerts(limit: number = 20): Observable<FloodReport[]> {
-    return this.http.get<FloodReport[]>(`${this.baseUrl}/newsalerts/recent?limit=${limit}`);
+  getRecentOfficialAlerts(limit: number = 20, hazardType?: string, sourceTier?: string): Observable<FloodReport[]> {
+    let params = new HttpParams().set('limit', limit.toString());
+    if (hazardType && hazardType !== 'All') {
+      params = params.set('hazardType', hazardType);
+    }
+    if (sourceTier && sourceTier !== 'All') {
+      params = params.set('sourceTier', sourceTier);
+    }
+    return this.http.get<FloodReport[]>(`${this.baseUrl}/newsalerts/recent`, { params });
   }
 }

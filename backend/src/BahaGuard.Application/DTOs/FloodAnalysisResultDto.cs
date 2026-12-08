@@ -14,5 +14,10 @@ public record FloodAnalysisResultDto(
     string DepthCategory,
     PassabilityDto Passability,
     decimal ConfidenceScore,
-    string CommuterAdvisory
+    string CommuterAdvisory,
+    string HazardType = "Flood",
+    string SeverityLevel = "Moderate",
+    string? FireAlarmLevel = null,
+    double? Magnitude = null,
+    bool IsRoadBlocked = false
 );

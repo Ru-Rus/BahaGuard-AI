@@ -61,9 +61,11 @@ public class NewsAlertsController(
     [ProducesResponseType(typeof(IReadOnlyList<FloodReportResponseDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetRecentOfficialAlerts(
         [FromQuery] int limit = 20,
+        [FromQuery] string? hazardType = null,
+        [FromQuery] string? sourceTier = null,
         CancellationToken cancellationToken = default)
     {
-        var alerts = await ingestionService.GetRecentOfficialAlertsAsync(limit, cancellationToken);
+        var alerts = await ingestionService.GetRecentOfficialAlertsAsync(limit, hazardType, sourceTier, cancellationToken);
         return Ok(alerts);
     }
 }

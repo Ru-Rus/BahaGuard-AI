@@ -146,22 +146,54 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
         return reportDto;
     }
 
-    public async Task<IReadOnlyList<FloodReportResponseDto>> GetRecentOfficialAlertsAsync(
+    public Task<IReadOnlyList<FloodReportResponseDto>> GetRecentOfficialAlertsAsync(
         int limit = 20,
+        CancellationToken cancellationToken = default)
+        => GetRecentOfficialAlertsAsync(limit, hazardType: null, sourceTier: null, cancellationToken);
+
+    public async Task<IReadOnlyList<FloodReportResponseDto>> GetRecentOfficialAlertsAsync(
+        int limit,
+        string? hazardType,
+        string? sourceTier,
         CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
-        var reports = await _dbContext.FloodReports
+        var query = _dbContext.FloodReports
             .AsNoTracking()
-            .Where(r => r.Status == "Active" && r.ExpiresAt > now)
-            .Where(r => r.ReporterAlias != null && (
-                r.ReporterAlias.Contains("MMDA") ||
-                r.ReporterAlias.Contains("Official") ||
-                r.ReporterAlias.Contains("PAGASA") ||
-                r.ReporterAlias.Contains("News") ||
-                r.ReporterAlias.Contains("Advisory") ||
-                r.ReporterAlias.Contains("Bulletin") ||
-                r.ReporterAlias.Contains("Disaster")))
+            .Where(r => r.Status == "Active" && r.ExpiresAt > now);
+
+        if (!string.IsNullOrWhiteSpace(sourceTier) &&
+            !sourceTier.Equals("All", StringComparison.OrdinalIgnoreCase))
+        {
+            var normalizedTier = sourceTier.Trim();
+            query = query.Where(r => r.SourceTier == normalizedTier);
+        }
+        else
+        {
+            query = query.Where(r =>
+                r.SourceTier == "OfficialAgency" ||
+                r.SourceTier == "AccreditedNews" ||
+                (r.ReporterAlias != null && (
+                    r.ReporterAlias.Contains("MMDA") ||
+                    r.ReporterAlias.Contains("Official") ||
+                    r.ReporterAlias.Contains("PAGASA") ||
+                    r.ReporterAlias.Contains("PHIVOLCS") ||
+                    r.ReporterAlias.Contains("BFP") ||
+                    r.ReporterAlias.Contains("NDRRMC") ||
+                    r.ReporterAlias.Contains("News") ||
+                    r.ReporterAlias.Contains("Advisory") ||
+                    r.ReporterAlias.Contains("Bulletin") ||
+                    r.ReporterAlias.Contains("Disaster"))));
+        }
+
+        if (!string.IsNullOrWhiteSpace(hazardType) &&
+            !hazardType.Equals("All", StringComparison.OrdinalIgnoreCase))
+        {
+            var normalizedHazard = FloodReport.NormalizeHazardType(hazardType);
+            query = query.Where(r => r.HazardType == normalizedHazard);
+        }
+
+        var reports = await query
             .OrderByDescending(r => r.CreatedAt)
             .Take(limit)
             .ToListAsync(cancellationToken);
@@ -175,6 +207,8 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
     {
         var deduplicationRadius = _options.DeduplicationRadiusMeters > 0 ? _options.DeduplicationRadiusMeters : 250.0;
         var now = DateTimeOffset.UtcNow;
+        var normalizedHazard = FloodReport.NormalizeHazardType(incident.HazardType);
+        var defaultLifetime = FloodReport.GetDefaultLifetime(normalizedHazard);
 
         // Bounding box pre-filter (~0.0035 degrees is ~380m around Manila)
         var deltaDeg = (deduplicationRadius / 111000.0) * 1.5;
@@ -183,12 +217,22 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
         var minLng = incident.Longitude - deltaDeg;
         var maxLng = incident.Longitude + deltaDeg;
 
-        // Query active candidate reports within bounding box
-        var candidates = await _dbContext.FloodReports
-            .Where(r => r.Status == "Active" && r.ExpiresAt > now)
+        // Query active candidate reports of the SAME hazard type within bounding box (persisted + current batch Local)
+        var persistedCandidates = await _dbContext.FloodReports
+            .Where(r => r.Status == "Active" && r.ExpiresAt > now && r.HazardType == normalizedHazard)
             .Where(r => r.Coordinates.Y >= minLat && r.Coordinates.Y <= maxLat &&
                         r.Coordinates.X >= minLng && r.Coordinates.X <= maxLng)
             .ToListAsync(cancellationToken);
+
+        var localCandidates = _dbContext.FloodReports.Local
+            .Where(r => r.Status == "Active" && r.ExpiresAt > now && r.HazardType == normalizedHazard)
+            .Where(r => r.Coordinates.Y >= minLat && r.Coordinates.Y <= maxLat &&
+                        r.Coordinates.X >= minLng && r.Coordinates.X <= maxLng);
+
+        var candidates = persistedCandidates
+            .Concat(localCandidates)
+            .DistinctBy(r => r.Id)
+            .ToList();
 
         // Precise Haversine distance in meters (works identically on SQL Server & In-Memory unit tests)
         var matched = candidates
@@ -205,14 +249,25 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
         {
             var existingReport = matched.Report;
             // --- DUPLICATE MERGING & CORROBORATION ---
-            _logger.LogInformation("Merging news alert '{Source}' into existing active report {ReportId} (Distance: {Distance:F1}m)",
-                incident.Source, existingReport.Id, matched.DistanceMeters);
+            _logger.LogInformation("Merging {HazardType} alert '{Source}' into existing active report {ReportId} (Distance: {Distance:F1}m)",
+                normalizedHazard, incident.Source, existingReport.Id, matched.DistanceMeters);
 
-            // Extend expiration to full 3 hours from now
-            existingReport.ExpiresAt = now.AddHours(3);
+            // Extend expiration to full hazard-specific lifetime from now
+            existingReport.ExpiresAt = now.Add(defaultLifetime);
+            existingReport.CorroborationCount++;
+            existingReport.LastCorroboratedAt = now;
 
             // Reinforce AI confidence score up to 0.98
             existingReport.AiConfidenceScore = Math.Min(0.98m, existingReport.AiConfidenceScore + 0.15m);
+
+            // Upgrade trust tier if an OfficialAgency corroborates a lower-tier report
+            if (incident.SourceTier == "OfficialAgency" && existingReport.SourceTier != "OfficialAgency")
+            {
+                existingReport.SourceTier = "OfficialAgency";
+                existingReport.SourceName = incident.Source;
+                existingReport.SourceDomain ??= incident.SourceDomain;
+                existingReport.SourceUrl ??= incident.SourceUrl;
+            }
 
             // If official news reports deeper water, upgrade severity and passability
             if (incident.EstimatedDepthInches > existingReport.EstimatedDepthInches)
@@ -222,6 +277,26 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
                 existingReport.PassableMotorcycle = incident.PassableMotorcycle;
                 existingReport.PassableSedan = incident.PassableSedan;
                 existingReport.PassableSuvJeepney = incident.PassableSuvJeepney;
+            }
+
+            if (SeverityRank(incident.SeverityLevel) > SeverityRank(existingReport.SeverityLevel))
+            {
+                existingReport.SeverityLevel = incident.SeverityLevel;
+            }
+
+            if (!string.IsNullOrWhiteSpace(incident.FireAlarmLevel))
+            {
+                existingReport.FireAlarmLevel = incident.FireAlarmLevel;
+            }
+
+            if (incident.Magnitude.HasValue && (!existingReport.Magnitude.HasValue || incident.Magnitude > existingReport.Magnitude))
+            {
+                existingReport.Magnitude = incident.Magnitude;
+            }
+
+            if (incident.IsRoadBlocked)
+            {
+                existingReport.IsRoadBlocked = true;
             }
 
             // Append corroboration note
@@ -260,7 +335,16 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
             barangay: incident.Barangay,
             city: incident.City,
             imageUrl: null,
-            lifetime: TimeSpan.FromHours(3)
+            lifetime: defaultLifetime,
+            hazardType: normalizedHazard,
+            severityLevel: incident.SeverityLevel,
+            fireAlarmLevel: incident.FireAlarmLevel,
+            magnitude: incident.Magnitude,
+            isRoadBlocked: incident.IsRoadBlocked,
+            sourceTier: incident.SourceTier,
+            sourceName: incident.Source,
+            sourceDomain: incident.SourceDomain,
+            sourceUrl: incident.SourceUrl
         );
 
         _dbContext.FloodReports.Add(newReport);
@@ -273,6 +357,14 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
 
         return (createdDto, false);
     }
+
+    private static int SeverityRank(string? severity) => (severity?.Trim().ToLowerInvariant()) switch
+    {
+        "critical" => 3,
+        "high" => 2,
+        "moderate" => 1,
+        _ => 0
+    };
 
     private static double CalculateHaversineDistanceMeters(double lat1, double lon1, double lat2, double lon2)
     {
@@ -307,7 +399,19 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
             Status: report.Status,
             CreatedAt: report.CreatedAt,
             ExpiresAt: report.ExpiresAt,
-            DistanceMeters: distanceMeters
+            DistanceMeters: distanceMeters,
+            HazardType: report.HazardType,
+            SeverityLevel: report.SeverityLevel,
+            FireAlarmLevel: report.FireAlarmLevel,
+            Magnitude: report.Magnitude,
+            IsRoadBlocked: report.IsRoadBlocked,
+            SourceTier: report.SourceTier,
+            SourceName: report.SourceName,
+            SourceDomain: report.SourceDomain,
+            SourceUrl: report.SourceUrl,
+            CorroborationCount: report.CorroborationCount,
+            IsTrending: report.IsTrending,
+            TrendScore: report.TrendScore
         );
     }
 }

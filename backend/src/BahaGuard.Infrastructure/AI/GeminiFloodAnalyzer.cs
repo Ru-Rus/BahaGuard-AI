@@ -119,7 +119,7 @@ public class GeminiFloodAnalyzer : IGeminiVisionService
                 {
                     new JsonObject
                     {
-                        ["text"] = "You are a Metro Manila flood and traffic intelligence analyzer. Analyze the uploaded street photo and Tagalog/Taglish commuter report. Estimate water depth using visual references (curbs, sidewalks, vehicle tires, jeepney step-boards, pedestrians). Reject images unrelated to streets/weather/flooding by setting isValidFloodReport to false."
+                        ["text"] = "You are a nationwide Philippine multi-hazard intelligence analyzer. Analyze the uploaded photo (if any) and Tagalog/Taglish/English report for active hazards: Flood (baha), Fire (sunog), Landslide (pagguho ng lupa), Earthquake (lindol), or Roadblock (fallen trees/debris). For floods, estimate water depth using visual references (curbs, tires, jeepney step-boards). For fires, extract BFP alarm level if mentioned. For earthquakes, extract magnitude if mentioned. Reject spam, drills, or unrelated content by setting isValidFloodReport to false."
                     }
                 }
             },
@@ -142,10 +142,23 @@ public class GeminiFloodAnalyzer : IGeminiVisionService
                     {
                         ["isValidFloodReport"] = new JsonObject { ["type"] = "BOOLEAN" },
                         ["rejectionReason"] = new JsonObject { ["type"] = "STRING", ["nullable"] = true },
+                        ["hazardType"] = new JsonObject
+                        {
+                            ["type"] = "STRING",
+                            ["enum"] = new JsonArray { "Flood", "Fire", "Landslide", "Earthquake", "Roadblock" }
+                        },
+                        ["severityLevel"] = new JsonObject
+                        {
+                            ["type"] = "STRING",
+                            ["enum"] = new JsonArray { "Low", "Moderate", "High", "Critical" }
+                        },
+                        ["fireAlarmLevel"] = new JsonObject { ["type"] = "STRING", ["nullable"] = true },
+                        ["magnitude"] = new JsonObject { ["type"] = "NUMBER", ["nullable"] = true },
+                        ["isRoadBlocked"] = new JsonObject { ["type"] = "BOOLEAN" },
                         ["normalizedLocation"] = new JsonObject
                         {
                             ["type"] = "STRING",
-                            ["description"] = "Clean intersection or landmark name in Metro Manila extracted from Taglish text"
+                            ["description"] = "Clean intersection, road, barangay, or landmark name in the Philippines extracted from Taglish/English text"
                         },
                         ["estimatedDepthInches"] = new JsonObject { ["type"] = "INTEGER" },
                         ["depthCategory"] = new JsonObject
@@ -168,12 +181,15 @@ public class GeminiFloodAnalyzer : IGeminiVisionService
                         ["commuterAdvisory"] = new JsonObject
                         {
                             ["type"] = "STRING",
-                            ["description"] = "1-sentence practical warning in clear English/Taglish for drivers"
+                            ["description"] = "1-sentence practical safety warning in clear English/Taglish"
                         }
                     },
                     ["required"] = new JsonArray
                     {
                         "isValidFloodReport",
+                        "hazardType",
+                        "severityLevel",
+                        "isRoadBlocked",
                         "normalizedLocation",
                         "estimatedDepthInches",
                         "depthCategory",
