@@ -105,7 +105,10 @@ public class ReportsController(
                 ReporterAlias: request.ReporterAlias,
                 Barangay: request.Barangay,
                 City: string.IsNullOrWhiteSpace(request.City) ? "Manila" : request.City.Trim(),
-                ImageUrl: savedImageUrl
+                ImageUrl: savedImageUrl,
+                HazardType: request.HazardType,
+                FireAlarmLevel: request.FireAlarmLevel,
+                IsRoadBlocked: request.IsRoadBlocked
             );
 
             var createdReport = await floodReportService.CreateReportAsync(
@@ -199,6 +202,8 @@ public class ReportsController(
         [FromQuery, Range(-180.0, 180.0)] double lng,
         [FromQuery, Range(10.0, 50000.0)] double radiusMeters = 1000,
         [FromQuery] string? vehicleType = null,
+        [FromQuery] string? hazardType = null,
+        [FromQuery] string? sourceTier = null,
         CancellationToken cancellationToken = default)
     {
         if (!ModelState.IsValid)
@@ -210,7 +215,9 @@ public class ReportsController(
             Latitude: lat,
             Longitude: lng,
             RadiusMeters: radiusMeters,
-            VehicleType: vehicleType
+            VehicleType: vehicleType,
+            HazardType: hazardType,
+            SourceTier: sourceTier
         );
 
         var reports = await floodReportService.GetNearbyReportsAsync(query, cancellationToken);
@@ -288,6 +295,14 @@ public class CreateReportFormRequest
 
     [StringLength(100, ErrorMessage = "City cannot exceed 100 characters.")]
     public string City { get; set; } = "Manila";
+
+    [StringLength(30, ErrorMessage = "Hazard type cannot exceed 30 characters.")]
+    public string? HazardType { get; set; }
+
+    [StringLength(50, ErrorMessage = "Fire alarm level cannot exceed 50 characters.")]
+    public string? FireAlarmLevel { get; set; }
+
+    public bool? IsRoadBlocked { get; set; }
 
     public IFormFile? Photo { get; set; }
 }

@@ -34,8 +34,18 @@ public class FloodReportService(
         if (!analysis.IsValidFloodReport)
         {
             throw new ArgumentException(
-                analysis.RejectionReason ?? "Incident was rejected as non-flood or spam content.");
+                analysis.RejectionReason ?? "Incident was rejected as non-hazard or spam content.");
         }
+
+        // Resolve effective hazard type & hazard-specific fields (explicit user selection overrides fallback if provided)
+        var effectiveHazardType = !string.IsNullOrWhiteSpace(dto.HazardType)
+            ? FloodReport.NormalizeHazardType(dto.HazardType)
+            : FloodReport.NormalizeHazardType(analysis.HazardType);
+        var effectiveFireAlarmLevel = !string.IsNullOrWhiteSpace(dto.FireAlarmLevel)
+            ? dto.FireAlarmLevel.Trim()
+            : analysis.FireAlarmLevel;
+        var effectiveRoadBlocked = dto.IsRoadBlocked ?? analysis.IsRoadBlocked;
+        var effectiveLifetime = FloodReport.GetDefaultLifetime(effectiveHazardType);
 
         // 2. Create Domain Entity
         var report = FloodReport.Create(
@@ -53,14 +63,21 @@ public class FloodReportService(
             barangay: dto.Barangay,
             city: dto.City,
             imageUrl: dto.ImageUrl,
-            lifetime: TimeSpan.FromHours(3)
+            lifetime: effectiveLifetime,
+            hazardType: effectiveHazardType,
+            severityLevel: analysis.SeverityLevel,
+            fireAlarmLevel: effectiveFireAlarmLevel,
+            magnitude: analysis.Magnitude,
+            isRoadBlocked: effectiveRoadBlocked,
+            sourceTier: "CitizenReport",
+            sourceName: string.IsNullOrWhiteSpace(dto.ReporterAlias) ? "Citizen Report" : dto.ReporterAlias.Trim()
         );
 
         dbContext.FloodReports.Add(report);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        logger.LogInformation("Flood report {ReportId} successfully created for location '{Location}'",
-            report.Id, report.ExtractedLocationName);
+        logger.LogInformation("Incident report {ReportId} ({HazardType}/{Severity}) successfully created for location '{Location}'",
+            report.Id, report.HazardType, report.SeverityLevel, report.ExtractedLocationName);
 
         return MapToDto(report, distanceMeters: 0);
     }
@@ -77,6 +94,22 @@ public class FloodReportService(
             .AsNoTracking()
             .Where(r => r.Status == "Active" && r.ExpiresAt > now)
             .Where(r => r.Coordinates.Distance(commuterPoint) <= query.RadiusMeters);
+
+        // Optional hazard type filter
+        if (!string.IsNullOrWhiteSpace(query.HazardType) &&
+            !query.HazardType.Equals("All", StringComparison.OrdinalIgnoreCase))
+        {
+            var normalizedHazard = FloodReport.NormalizeHazardType(query.HazardType);
+            baseQuery = baseQuery.Where(r => r.HazardType == normalizedHazard);
+        }
+
+        // Optional source trust tier filter
+        if (!string.IsNullOrWhiteSpace(query.SourceTier) &&
+            !query.SourceTier.Equals("All", StringComparison.OrdinalIgnoreCase))
+        {
+            var normalizedTier = query.SourceTier.Trim();
+            baseQuery = baseQuery.Where(r => r.SourceTier == normalizedTier);
+        }
 
         // Optional vehicle filter
         if (!string.IsNullOrWhiteSpace(query.VehicleType))
@@ -135,28 +168,31 @@ public class FloodReportService(
 
         if (request.StillFlooded)
         {
-            // Extend validity by 1 hour (capped at max 6 hours from original creation)
-            var maxExpiry = report.CreatedAt.AddHours(6);
+            // Extend validity by 1 hour (capped at max 2x default lifetime from original creation)
+            var maxHours = Math.Max(6, FloodReport.GetDefaultLifetime(report.HazardType).TotalHours * 2);
+            var maxExpiry = report.CreatedAt.AddHours(maxHours);
             var newExpiry = report.ExpiresAt.AddHours(1);
 
             report.ExpiresAt = newExpiry > maxExpiry ? maxExpiry : newExpiry;
+            report.CorroborationCount++;
+            report.LastCorroboratedAt = now;
             if (report.Status != "Active")
             {
                 report.Status = "Active";
             }
-            message = $"Flood still active. Validity extended until {report.ExpiresAt:HH:mm} UTC.";
+            message = $"{report.HazardType} incident still active. Validity extended until {report.ExpiresAt:HH:mm} UTC.";
         }
         else
         {
-            // Mark as receding and shorten lifespan
+            // Mark as receding/clearing and shorten lifespan
             report.Status = "Receding";
             report.ExpiresAt = now.AddMinutes(20);
-            message = "Flood subsidence confirmed. Status updated to Receding.";
+            message = $"{report.HazardType} subsidence/clearing confirmed. Status updated to Receding.";
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        logger.LogInformation("Report {ReportId} confirmed (StillFlooded={StillFlooded}). New status={Status}, expires={ExpiresAt}",
-            id, request.StillFlooded, report.Status, report.ExpiresAt);
+        logger.LogInformation("Report {ReportId} confirmed (StillFlooded={StillFlooded}). New status={Status}, corroborations={Corroborations}, expires={ExpiresAt}",
+            id, request.StillFlooded, report.Status, report.CorroborationCount, report.ExpiresAt);
 
         return new ConfirmReportResponseDto(
             ReportId: report.Id,
@@ -187,7 +223,19 @@ public class FloodReportService(
             Status: report.Status,
             CreatedAt: report.CreatedAt,
             ExpiresAt: report.ExpiresAt,
-            DistanceMeters: distanceMeters
+            DistanceMeters: distanceMeters,
+            HazardType: report.HazardType,
+            SeverityLevel: report.SeverityLevel,
+            FireAlarmLevel: report.FireAlarmLevel,
+            Magnitude: report.Magnitude,
+            IsRoadBlocked: report.IsRoadBlocked,
+            SourceTier: report.SourceTier,
+            SourceName: report.SourceName,
+            SourceDomain: report.SourceDomain,
+            SourceUrl: report.SourceUrl,
+            CorroborationCount: report.CorroborationCount,
+            IsTrending: report.IsTrending,
+            TrendScore: report.TrendScore
         );
     }
 }

@@ -39,7 +39,15 @@ public record ExtractedNewsFloodDto(
     bool PassableSuvJeepney,
     decimal ConfidenceScore,
     string Source,
-    string Summary
+    string Summary,
+    string HazardType = "Flood",
+    string SeverityLevel = "Moderate",
+    string? FireAlarmLevel = null,
+    double? Magnitude = null,
+    bool IsRoadBlocked = false,
+    string SourceTier = "AccreditedNews",
+    string? SourceDomain = null,
+    string? SourceUrl = null
 );
 
 /// <summary>

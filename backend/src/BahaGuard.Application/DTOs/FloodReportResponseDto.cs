@@ -19,5 +19,17 @@ public record FloodReportResponseDto(
     string Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt,
-    double? DistanceMeters = null
+    double? DistanceMeters = null,
+    string HazardType = "Flood",
+    string SeverityLevel = "Moderate",
+    string? FireAlarmLevel = null,
+    double? Magnitude = null,
+    bool IsRoadBlocked = false,
+    string SourceTier = "CitizenReport",
+    string? SourceName = null,
+    string? SourceDomain = null,
+    string? SourceUrl = null,
+    int CorroborationCount = 1,
+    bool IsTrending = false,
+    decimal TrendScore = 0m
 );
