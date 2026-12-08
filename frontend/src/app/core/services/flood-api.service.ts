@@ -9,7 +9,8 @@ import {
   FloodReport,
   NearbyReportsQuery,
   NewsIngestionResult,
-  PropertyAuditResponse
+  PropertyAuditResponse,
+  TrustedSource
 } from '../models/flood-report.model';
 
 @Injectable({
@@ -101,5 +102,9 @@ export class FloodApiService {
       params = params.set('sourceTier', sourceTier);
     }
     return this.http.get<FloodReport[]>(`${this.baseUrl}/newsalerts/recent`, { params });
+  }
+
+  getTrustedSources(): Observable<TrustedSource[]> {
+    return this.http.get<TrustedSource[]>(`${this.baseUrl}/newsalerts/sources`);
   }
 }

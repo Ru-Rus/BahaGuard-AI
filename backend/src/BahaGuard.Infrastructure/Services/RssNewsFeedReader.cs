@@ -49,7 +49,25 @@ public class RssNewsFeedReader : INewsFeedReader
 
                 var content = await response.Content.ReadAsStringAsync(cancellationToken);
                 var parsedItems = ParseRssXml(content, DetermineSourceName(url));
-                items.AddRange(parsedItems);
+
+                if (_options.EnforceTrustedSourcesOnly)
+                {
+                    var trustedItems = parsedItems
+                        .Where(i => TrustedSourceRegistry.Match(i, _options.TrustedSources) != null)
+                        .ToList();
+
+                    var dropped = parsedItems.Count - trustedItems.Count;
+                    if (dropped > 0)
+                    {
+                        _logger.LogInformation("Filtered out {Dropped} untrusted RSS items from {Url}.", dropped, url);
+                    }
+
+                    items.AddRange(trustedItems);
+                }
+                else
+                {
+                    items.AddRange(parsedItems);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -57,7 +75,7 @@ public class RssNewsFeedReader : INewsFeedReader
             }
         }
 
-        // In development or when external network feeds yield no flood items, inject realistic official mock bulletins
+        // In development or when external network feeds yield no items, inject realistic official mock bulletins
         if (_options.IncludeMockFeedsInDevelopment && items.Count == 0)
         {
             _logger.LogInformation("No external RSS alerts retrieved; loading simulated official disaster bulletins.");
@@ -69,6 +87,7 @@ public class RssNewsFeedReader : INewsFeedReader
 
     /// <summary>
     /// Parses RSS 2.0 or Atom XML content into a structured list of NewsAlertItem objects.
+    /// Extracts Google News &lt;source url="..."&gt; publisher domains for strict credibility checks.
     /// Public to enable rigorous unit testing.
     /// </summary>
     public static IReadOnlyList<NewsAlertItem> ParseRssXml(string xmlContent, string defaultSource)
@@ -83,6 +102,7 @@ public class RssNewsFeedReader : INewsFeedReader
             // 1. Try RSS 2.0 (<rss><channel><item>)
             var channel = doc.Root?.Element("channel");
             var channelTitle = channel?.Element("title")?.Value;
+            var channelLink = channel?.Element("link")?.Value;
             var effectiveSource = !string.IsNullOrWhiteSpace(channelTitle) ? channelTitle.Trim() : defaultSource;
 
             var rssItems = channel?.Elements("item");
@@ -100,7 +120,9 @@ public class RssNewsFeedReader : INewsFeedReader
                         ? parsedDate
                         : DateTimeOffset.UtcNow;
 
-                    var itemSource = el.Element("source")?.Value;
+                    var sourceEl = el.Element("source");
+                    var itemSource = sourceEl?.Value;
+                    var publisherUrl = sourceEl?.Attribute("url")?.Value ?? channelLink;
                     var source = !string.IsNullOrWhiteSpace(itemSource) ? itemSource.Trim() : effectiveSource;
 
                     if (!string.IsNullOrWhiteSpace(title) || !string.IsNullOrWhiteSpace(cleanDesc))
@@ -110,7 +132,8 @@ public class RssNewsFeedReader : INewsFeedReader
                             Description: cleanDesc.Trim(),
                             Source: source,
                             PublishedAt: pubDate,
-                            Link: link?.Trim()
+                            Link: link?.Trim(),
+                            PublisherUrl: publisherUrl?.Trim()
                         ));
                     }
                 }
@@ -155,10 +178,12 @@ public class RssNewsFeedReader : INewsFeedReader
 
     private static string DetermineSourceName(string url)
     {
-        if (url.Contains("google.com", StringComparison.OrdinalIgnoreCase)) return "Google News (Metro Manila)";
+        if (url.Contains("google.com", StringComparison.OrdinalIgnoreCase)) return "Google News (Philippines)";
         if (url.Contains("inquirer.net", StringComparison.OrdinalIgnoreCase)) return "Inquirer Metro Alerts";
         if (url.Contains("gmanetwork.com", StringComparison.OrdinalIgnoreCase)) return "GMA Integrated News";
         if (url.Contains("pagasa", StringComparison.OrdinalIgnoreCase)) return "DOST-PAGASA Heavy Rainfall Bulletin";
+        if (url.Contains("phivolcs", StringComparison.OrdinalIgnoreCase)) return "DOST-PHIVOLCS Earthquake Bulletin";
+        if (url.Contains("bfp", StringComparison.OrdinalIgnoreCase)) return "Bureau of Fire Protection (BFP)";
         if (url.Contains("mmda", StringComparison.OrdinalIgnoreCase)) return "MMDA Traffic & Flood Monitoring";
         return "Disaster Feed Broadcast";
     }
@@ -171,7 +196,8 @@ public class RssNewsFeedReader : INewsFeedReader
     }
 
     /// <summary>
-    /// Realistic simulated official MMDA and PAGASA advisories representing real-world Philippine flood incidents.
+    /// Realistic simulated official MMDA, PAGASA, BFP, PHIVOLCS, and accredited news advisories
+    /// representing real-world nationwide Philippine multi-hazard incidents.
     /// </summary>
     public static IReadOnlyList<NewsAlertItem> GetSimulatedOfficialBulletins()
     {
@@ -183,35 +209,64 @@ public class RssNewsFeedReader : INewsFeedReader
                 Description: "FLOOD ALERT: As of 2:30 PM, gutter-deep flood (4-5 inches) reported along Taft Avenue corner Pedro Gil, Manila. Passable to all types of vehicles but traffic is slow moving.",
                 Source: "Official MMDA Advisory",
                 PublishedAt: now.AddMinutes(-20),
-                Link: "https://mmda.gov.ph/traffic-updates"
+                Link: "https://mmda.gov.ph/traffic-updates",
+                PublisherUrl: "https://mmda.gov.ph"
             ),
             new NewsAlertItem(
                 Title: "PAGASA Heavy Rainfall Warning: Knee-deep flood along España Boulevard UST Area",
                 Description: "Severe thunderstorm advisory: Knee-deep water (15 inches) accumulated along España Boulevard in front of UST Main Building. Not passable to light vehicles and sedans. Heavy trucks and buses only.",
                 Source: "DOST-PAGASA Bulletin",
                 PublishedAt: now.AddMinutes(-35),
-                Link: "https://bagong.pagasa.dost.gov.ph"
+                Link: "https://bagong.pagasa.dost.gov.ph",
+                PublisherUrl: "https://pagasa.dost.gov.ph"
             ),
             new NewsAlertItem(
                 Title: "GMA News: Waist-deep flooding shuts down Araneta Avenue corner E. Rodriguez",
                 Description: "FLOOD WATCH: Non-stop Habagat rain has caused waist-deep flash flooding (28 inches) along Araneta Avenue near Talayan Creek, Quezon City. Completely impassable to all vehicles including SUVs.",
-                Source: "GMA Disaster Desk",
+                Source: "GMA Integrated News",
                 PublishedAt: now.AddMinutes(-50),
-                Link: "https://gmanetwork.com/news/flood-alert"
+                Link: "https://www.gmanetwork.com/news/flood-alert",
+                PublisherUrl: "https://www.gmanetwork.com"
             ),
             new NewsAlertItem(
                 Title: "Inquirer Alert: Half-tire flood along Rizal Avenue Blumentritt Santa Cruz",
                 Description: "Flooding reported along Rizal Avenue corner Blumentritt Street, Santa Cruz, Manila. Water is half-tire deep (approx 10 inches). Not passable to single motorcycles, sedans proceed with caution.",
                 Source: "Inquirer Metro Alerts",
                 PublishedAt: now.AddMinutes(-15),
-                Link: "https://newsinfo.inquirer.net/metro"
+                Link: "https://newsinfo.inquirer.net/metro",
+                PublisherUrl: "https://inquirer.net"
+            ),
+            new NewsAlertItem(
+                Title: "BFP Fire Alert: 3rd Alarm residential fire hits Tondo, Manila",
+                Description: "Bureau of Fire Protection raised a 3rd alarm fire in a residential block in Tondo, Manila. Nearby roads closed for fire truck access.",
+                Source: "Bureau of Fire Protection (BFP)",
+                PublishedAt: now.AddMinutes(-12),
+                Link: "https://bfp.gov.ph/alerts/tondo-3rd-alarm",
+                PublisherUrl: "https://bfp.gov.ph"
+            ),
+            new NewsAlertItem(
+                Title: "DPWH / GMA News: Landslide blocks Kennon Road in Baguio City",
+                Description: "A landslide triggered by continuous monsoon rain made Kennon Road in Baguio City impassable to all vehicles. Motorists advised to take Marcos Highway.",
+                Source: "GMA Integrated News",
+                PublishedAt: now.AddMinutes(-25),
+                Link: "https://www.gmanetwork.com/news/regions/kennon-road-landslide",
+                PublisherUrl: "https://www.gmanetwork.com"
+            ),
+            new NewsAlertItem(
+                Title: "PHIVOLCS Bulletin: Magnitude 5.4 earthquake hits Davao City",
+                Description: "DOST-PHIVOLCS recorded a magnitude 5.4 tectonic earthquake near Davao City. Aftershocks are expected.",
+                Source: "DOST-PHIVOLCS",
+                PublishedAt: now.AddMinutes(-18),
+                Link: "https://phivolcs.dost.gov.ph/earthquake/davao-m54",
+                PublisherUrl: "https://phivolcs.dost.gov.ph"
             ),
             new NewsAlertItem(
                 Title: "Palace declares suspension of government work and classes in Metro Manila",
                 Description: "Executive Secretary announces suspension of classes at all levels in public and private schools due to continuous heavy rainfall.",
                 Source: "Official Gazette",
                 PublishedAt: now.AddMinutes(-60),
-                Link: "https://officialgazette.gov.ph"
+                Link: "https://officialgazette.gov.ph",
+                PublisherUrl: "https://officialgazette.gov.ph"
             )
         ];
     }

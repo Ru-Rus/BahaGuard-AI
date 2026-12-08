@@ -54,22 +54,100 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
         int createdCount = 0;
         int mergedCount = 0;
         int skippedCount = 0;
+        int skippedUntrusted = 0;
+        int skippedAlreadyIngested = 0;
 
         var createdList = new List<FloodReportResponseDto>();
         var mergedList = new List<FloodReportResponseDto>();
 
-        foreach (var item in alertItems)
+        var trustedSources = _options.TrustedSources is { Count: > 0 }
+            ? _options.TrustedSources
+            : TrustedSourceRegistry.CreateDefaultSources();
+
+        // Precompute hashes and batch-fetch existing ingested article hashes to avoid N+1 DB queries
+        var itemHashes = alertItems.Select(ComputeArticleHash).ToList();
+        var distinctHashes = itemHashes.Distinct().ToList();
+
+        var existingHashes = distinctHashes.Count > 0
+            ? (await _dbContext.IngestedArticles
+                .AsNoTracking()
+                .Where(a => distinctHashes.Contains(a.ArticleHash))
+                .Select(a => a.ArticleHash)
+                .ToListAsync(cancellationToken))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        for (int i = 0; i < alertItems.Count; i++)
         {
+            var item = alertItems[i];
+            var articleHash = itemHashes[i];
+
+            // 1. Article deduplication cache check (saves Gemini API quota on re-polls)
+            if (existingHashes.Contains(articleHash))
+            {
+                skippedAlreadyIngested++;
+                continue;
+            }
+
+            // 2. Strict credible/accredited source allowlist check
+            var matchedSource = TrustedSourceRegistry.Match(item, trustedSources);
+            if (_options.EnforceTrustedSourcesOnly && matchedSource == null)
+            {
+                skippedUntrusted++;
+                _logger.LogDebug("Skipping untrusted news item '{Title}' from source '{Source}' ({Link}).",
+                    item.Title, item.Source, item.Link);
+                continue;
+            }
+
+            existingHashes.Add(articleHash);
+
             var extracted = await _floodExtractor.ExtractFloodIncidentAsync(item, cancellationToken);
             if (extracted == null || !extracted.IsFloodIncident)
             {
                 skippedCount++;
+                _dbContext.IngestedArticles.Add(new IngestedArticle
+                {
+                    ArticleHash = articleHash,
+                    Title = item.Title.Length > 300 ? item.Title[..300] : item.Title,
+                    SourceName = matchedSource?.Name ?? item.Source,
+                    SourceDomain = matchedSource?.Domain ?? TrustedSourceRegistry.ExtractNormalizedDomain(item.PublisherUrl ?? item.Link),
+                    SourceTier = matchedSource?.Tier ?? "AccreditedNews",
+                    SourceUrl = item.Link?.Length > 500 ? item.Link[..500] : item.Link,
+                    PublishedAt = item.PublishedAt,
+                    IngestedAt = DateTimeOffset.UtcNow,
+                    WasAccepted = false
+                });
                 continue;
+            }
+
+            // Enrich extracted incident with authoritative source tier/domain from the verified registry
+            if (matchedSource != null)
+            {
+                extracted = extracted with
+                {
+                    SourceTier = matchedSource.Tier,
+                    SourceDomain = matchedSource.Domain,
+                    SourceUrl = extracted.SourceUrl ?? item.Link
+                };
             }
 
             detected++;
 
             var (reportDto, isMerged) = await SaveOrMergeIncidentAsync(extracted, cancellationToken);
+
+            _dbContext.IngestedArticles.Add(new IngestedArticle
+            {
+                ArticleHash = articleHash,
+                Title = item.Title.Length > 300 ? item.Title[..300] : item.Title,
+                SourceName = matchedSource?.Name ?? extracted.Source,
+                SourceDomain = extracted.SourceDomain ?? matchedSource?.Domain,
+                SourceTier = extracted.SourceTier,
+                SourceUrl = extracted.SourceUrl?.Length > 500 ? extracted.SourceUrl[..500] : extracted.SourceUrl,
+                PublishedAt = item.PublishedAt,
+                IngestedAt = DateTimeOffset.UtcNow,
+                WasAccepted = true,
+                LinkedReportId = reportDto.Id
+            });
 
             if (isMerged)
             {
@@ -85,8 +163,9 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        _logger.LogInformation("News Ingestion Complete: Polled={Total}, Detected={Detected}, Created={Created}, Merged={Merged}, Skipped={Skipped}",
-            totalPolled, detected, createdCount, mergedCount, skippedCount);
+        _logger.LogInformation(
+            "News Ingestion Complete: Polled={Total}, Detected={Detected}, Created={Created}, Merged={Merged}, SkippedNonHazard={Skipped}, SkippedUntrusted={Untrusted}, SkippedCached={Cached}",
+            totalPolled, detected, createdCount, mergedCount, skippedCount, skippedUntrusted, skippedAlreadyIngested);
 
         return new NewsIngestionResultDto(
             TotalItemsPolled: totalPolled,
@@ -96,8 +175,29 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
             ItemsSkippedNonFlood: skippedCount,
             CreatedReports: createdList,
             MergedReports: mergedList,
-            ProcessedAt: DateTimeOffset.UtcNow
+            ProcessedAt: DateTimeOffset.UtcNow,
+            ItemsSkippedUntrusted: skippedUntrusted,
+            ItemsSkippedAlreadyIngested: skippedAlreadyIngested
         );
+    }
+
+    public IReadOnlyList<TrustedSourceDto> GetTrustedSources()
+    {
+        var sources = _options.TrustedSources is { Count: > 0 }
+            ? _options.TrustedSources
+            : TrustedSourceRegistry.CreateDefaultSources();
+
+        return TrustedSourceRegistry.ToDtos(sources);
+    }
+
+    public static string ComputeArticleHash(NewsAlertItem item)
+    {
+        var key = !string.IsNullOrWhiteSpace(item.Link)
+            ? item.Link.Trim().ToLowerInvariant()
+            : $"{item.Source?.Trim().ToLowerInvariant()}|{item.Title?.Trim().ToLowerInvariant()}";
+
+        var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key));
+        return Convert.ToHexString(bytes).ToLowerInvariant();
     }
 
     public async Task<FloodReportResponseDto?> IngestDirectAlertAsync(
