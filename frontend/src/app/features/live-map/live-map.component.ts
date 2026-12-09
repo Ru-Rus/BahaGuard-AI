@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import * as L from 'leaflet';
-import { FloodReport, VehicleType } from '../../core/models/flood-report.model';
+import { FloodReport, LocationSearchResult, VehicleType } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
 import { GeolocationService, LandmarkPreset } from '../../core/services/geolocation.service';
 import { SignalRService } from '../../core/services/signalr.service';
@@ -41,11 +41,11 @@ import { RouterLink } from '@angular/router';
             <div class="flex items-center gap-1.5 sm:gap-2">
               <h1 class="font-extrabold text-base sm:text-lg text-white tracking-tight">BahaGuard AI</h1>
               <span class="px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold uppercase rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
-                <span class="sm:hidden">MM</span>
-                <span class="hidden sm:inline">Metro Manila</span>
+                <span class="sm:hidden">PH</span>
+                <span class="hidden sm:inline">Philippines</span>
               </span>
             </div>
-            <p class="hidden sm:block text-xs text-slate-400">Live Crowdsourced & AI-Verified Flood Passability</p>
+            <p class="hidden sm:block text-xs text-slate-400">Live Multi-Hazard &amp; Verified Incident Intelligence</p>
           </div>
         </div>
 
@@ -103,8 +103,54 @@ import { RouterLink } from '@angular/router';
         </div>
       </header>
 
-      <!-- Floating Controls: Vehicle Selector & Horizontal Hotspots -->
+      <!-- Floating Controls: Nationwide Search, Vehicle Selector & Horizontal Hotspots -->
       <div class="absolute top-14 sm:top-20 left-1/2 -translate-x-1/2 z-20 w-[96%] max-w-xl flex flex-col gap-1.5 items-center pointer-events-none">
+        <!-- Nationwide PH Location Search Bar -->
+        <div class="relative w-full pointer-events-auto">
+          <div class="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-900/92 backdrop-blur-md border border-slate-700/80 shadow-xl">
+            <span class="text-slate-400 text-xs">🔍</span>
+            <input
+              type="text"
+              [value]="searchQuery()"
+              (input)="onSearchInput($event)"
+              placeholder="Search any PH city, highway, or barangay (e.g. Baguio, Cebu, Davao, Tondo)..."
+              class="flex-1 bg-transparent text-xs text-slate-100 placeholder-slate-400 outline-none"
+            />
+            @if (isSearchingLocation()) {
+              <span class="w-3 h-3 border-2 border-cyan-400/30 border-t-cyan-400 rounded-full animate-spin"></span>
+            } @else if (searchQuery()) {
+              <button
+                type="button"
+                (click)="clearSearch()"
+                class="text-slate-400 hover:text-white text-xs px-1"
+                aria-label="Clear search"
+              >
+                ✕
+              </button>
+            }
+          </div>
+
+          @if (searchResults().length > 0) {
+            <div class="absolute left-0 right-0 mt-1 rounded-2xl bg-slate-900/98 backdrop-blur-lg border border-slate-700 shadow-2xl overflow-hidden z-40">
+              @for (loc of searchResults(); track loc.displayName + loc.latitude) {
+                <button
+                  type="button"
+                  (click)="selectSearchResult(loc)"
+                  class="w-full text-left px-3 py-2 hover:bg-slate-800/90 border-b border-slate-800/80 last:border-b-0 flex items-center justify-between gap-2 transition"
+                >
+                  <div class="min-w-0">
+                    <p class="text-xs font-semibold text-white truncate">{{ loc.displayName }}</p>
+                    <p class="text-[10px] text-slate-400 truncate">{{ loc.city }}{{ loc.province ? ', ' + loc.province : '' }}</p>
+                  </div>
+                  <span class="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-800 text-cyan-400 border border-slate-700 flex-shrink-0">
+                    {{ loc.source }}
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+
         <!-- Vehicle Filter Bar -->
         <div class="p-1 sm:p-1.5 rounded-2xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 shadow-2xl flex items-center justify-between w-full sm:w-auto sm:justify-center gap-1 pointer-events-auto">
           <div class="px-2.5 py-1 text-xs font-semibold text-slate-400 uppercase tracking-wider hidden lg:block">
@@ -355,6 +401,10 @@ export class LiveMapComponent implements OnInit {
   public readonly activeReports = signal<FloodReport[]>([]);
   public readonly trendingHotspots = signal<FloodReport[]>([]);
   public readonly recentBroadcast = signal<FloodReport | null>(null);
+  public readonly searchQuery = signal<string>('');
+  public readonly searchResults = signal<LocationSearchResult[]>([]);
+  public readonly isSearchingLocation = signal<boolean>(false);
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   ngOnInit(): void {
     // Listen for live SignalR flood pushes
@@ -481,6 +531,60 @@ export class LiveMapComponent implements OnInit {
       this.map.flyTo([preset.lat, preset.lng], 15, { duration: 1.2 });
     }
     this.loadNearbyReports();
+  }
+
+  public onSearchInput(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.searchQuery.set(value);
+
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+    }
+
+    const trimmed = value.trim();
+    if (trimmed.length < 2) {
+      this.searchResults.set([]);
+      this.isSearchingLocation.set(false);
+      return;
+    }
+
+    this.isSearchingLocation.set(true);
+    this.searchTimer = setTimeout(() => {
+      this.apiService
+        .searchLocations(trimmed, 5)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (results) => {
+            this.searchResults.set(results);
+            this.isSearchingLocation.set(false);
+          },
+          error: () => {
+            this.searchResults.set([]);
+            this.isSearchingLocation.set(false);
+          }
+        });
+    }, 250);
+  }
+
+  public selectSearchResult(loc: LocationSearchResult): void {
+    this.searchQuery.set(loc.displayName);
+    this.searchResults.set([]);
+    this.geoService.selectPreset({
+      name: loc.displayName,
+      lat: loc.latitude,
+      lng: loc.longitude,
+      district: loc.province ?? loc.city
+    });
+    if (this.map) {
+      this.map.flyTo([loc.latitude, loc.longitude], 14, { duration: 1.2 });
+    }
+    this.loadNearbyReports();
+  }
+
+  public clearSearch(): void {
+    this.searchQuery.set('');
+    this.searchResults.set([]);
+    this.isSearchingLocation.set(false);
   }
 
   public triggerNewsIngest(): void {

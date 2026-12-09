@@ -68,6 +68,12 @@ public static class DependencyInjection
         });
         services.AddScoped<INewsAlertIngestionService, NewsAlertIngestionService>();
 
+        // Nationwide Philippine Geocoding Service (Gazetteer + Cached Nominatim)
+        services.AddHttpClient<IPhGeocodingService, PhGeocodingService>((sp, client) =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(8);
+        });
+
         // Hosted Background Workers
         services.AddHostedService<ReportExpirationWorker>();
         services.AddHostedService<NewsAlertIngestionWorker>();

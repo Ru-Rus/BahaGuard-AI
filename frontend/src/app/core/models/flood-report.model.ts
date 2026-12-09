@@ -84,6 +84,29 @@ export interface TenantDueDiligence {
   evacuationAndAccessAdvisory: string;
 }
 
+export interface LocationSearchResult {
+  displayName: string;
+  city: string;
+  province?: string;
+  latitude: number;
+  longitude: number;
+  source: string;
+}
+
+export interface HazardRiskSummary {
+  incidentsCount: number;
+  riskScore: number;
+  riskLevel: 'Low' | 'Moderate' | 'High' | 'Extreme';
+}
+
+export interface HazardRiskBreakdown {
+  flood: HazardRiskSummary;
+  fire: HazardRiskSummary;
+  landslide: HazardRiskSummary;
+  earthquake: HazardRiskSummary;
+  roadblock: HazardRiskSummary;
+}
+
 export interface PropertyAuditResponse {
   address: string;
   resolvedLocationName: string;
@@ -99,6 +122,7 @@ export interface PropertyAuditResponse {
   vehicleVulnerability: VehicleVulnerability;
   dueDiligenceReport: TenantDueDiligence;
   auditedAt: string;
+  hazardBreakdown?: HazardRiskBreakdown;
 }
 
 export interface ConfirmReportRequest {

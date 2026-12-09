@@ -21,7 +21,8 @@ public class PropertyAuditService(
     BahaGuardDbContext dbContext,
     HttpClient httpClient,
     IOptions<GeminiOptions> geminiOptions,
-    ILogger<PropertyAuditService> logger) : IPropertyAuditService
+    ILogger<PropertyAuditService> logger,
+    IPhGeocodingService? geocodingService = null) : IPropertyAuditService
 {
     private static readonly GeometryFactory Srid4326Factory =
         NtsGeometryServices.Instance.CreateGeometryFactory(srid: 4326);
@@ -51,7 +52,7 @@ public class PropertyAuditService(
         PropertyAuditQuery query,
         CancellationToken cancellationToken = default)
     {
-        var (resolvedName, lat, lng) = ResolveCoordinates(query);
+        var (resolvedName, lat, lng) = await ResolveCoordinatesAsync(query, cancellationToken);
         var auditPoint = Srid4326Factory.CreatePoint(new Coordinate(lng, lat));
         var radiusMeters = query.RadiusMeters > 0 ? query.RadiusMeters : 500;
 
@@ -67,15 +68,17 @@ public class PropertyAuditService(
 
         // Aggregate spatial statistics
         int incidentsCount = surroundingReports.Count;
-        double avgDepth = incidentsCount > 0
-            ? Math.Round(surroundingReports.Average(r => r.EstimatedDepthInches), 1)
+        var floodReports = surroundingReports.Where(r => string.Equals(r.HazardType, "Flood", StringComparison.OrdinalIgnoreCase)).ToList();
+
+        double avgDepth = floodReports.Count > 0
+            ? Math.Round(floodReports.Average(r => r.EstimatedDepthInches), 1)
             : 0;
-        int maxDepth = incidentsCount > 0
-            ? surroundingReports.Max(r => r.EstimatedDepthInches)
+        int maxDepth = floodReports.Count > 0
+            ? floodReports.Max(r => r.EstimatedDepthInches)
             : 0;
 
-        string predominantCategory = incidentsCount > 0
-            ? surroundingReports
+        string predominantCategory = floodReports.Count > 0
+            ? floodReports
                 .GroupBy(r => r.DepthCategory)
                 .OrderByDescending(g => g.Count())
                 .First().Key
@@ -87,19 +90,31 @@ public class PropertyAuditService(
                 .Average(), 1)
             : 0;
 
-        // Calculate Risk Score (1-10) and Level
-        var (riskScore, riskLevel) = CalculateRiskScore(incidentsCount, maxDepth, avgDepth);
+        // Multi-hazard risk breakdown
+        var hazardBreakdown = BuildHazardBreakdown(surroundingReports);
+
+        // Calculate Overall Risk Score (1-10) and Level
+        var (floodScore, _) = CalculateRiskScore(floodReports.Count, maxDepth, avgDepth);
+        int overallScore = Math.Max(floodScore, new[]
+        {
+            hazardBreakdown.Flood.RiskScore,
+            hazardBreakdown.Fire.RiskScore,
+            hazardBreakdown.Landslide.RiskScore,
+            hazardBreakdown.Earthquake.RiskScore,
+            hazardBreakdown.Roadblock.RiskScore
+        }.Max());
+        string riskLevel = ScoreToRiskLevel(overallScore);
 
         // Vehicle Vulnerabilities
         bool motoHighRisk = surroundingReports.Any(r => !r.PassableMotorcycle);
         bool sedanHighRisk = surroundingReports.Any(r => !r.PassableSedan);
         bool suvHighRisk = surroundingReports.Any(r => !r.PassableSuvJeepney);
 
-        string parkingAdvisory = riskScore switch
+        string parkingAdvisory = overallScore switch
         {
-            >= 7 => "Basement and ground-level street parking at severe water intrusion risk during Habagat and tropical depressions. Relocate vehicles to elevated parking garages before heavy rainfall.",
-            >= 4 => "Ground-level street parking vulnerable to gutter and tire-deep ponding. Low-clearance sedans and motorcycles should be moved to elevated slots.",
-            _ => "Street has adequate drainage with minimal recorded inundation. Standard street parking generally safe."
+            >= 7 => "Basement and ground-level street parking at severe water intrusion or hazard risk during typhoons and emergencies. Relocate vehicles to elevated parking garages.",
+            >= 4 => "Ground-level street parking vulnerable to gutter/tire-deep ponding or nearby hazard disruptions. Low-clearance sedans and motorcycles should be moved to elevated slots.",
+            _ => "Street has adequate drainage and low recorded hazard density. Standard street parking generally safe."
         };
 
         var vehicleVulnerability = new VehicleVulnerabilityDto(
@@ -112,7 +127,7 @@ public class PropertyAuditService(
         // Synthesize Due Diligence Report via Gemini or local intelligent analyzer
         var dueDiligence = await SynthesizeDueDiligenceAsync(
             resolvedName,
-            riskScore,
+            overallScore,
             riskLevel,
             incidentsCount,
             avgDepth,
@@ -125,7 +140,7 @@ public class PropertyAuditService(
             ResolvedLocationName: resolvedName,
             Latitude: lat,
             Longitude: lng,
-            RiskScore: riskScore,
+            RiskScore: overallScore,
             RiskLevel: riskLevel,
             HistoricalIncidentsCount: incidentsCount,
             AverageDepthInches: avgDepth,
@@ -134,11 +149,14 @@ public class PropertyAuditService(
             EstimatedRecedingTimeHours: avgRecedingHours,
             VehicleVulnerability: vehicleVulnerability,
             DueDiligenceReport: dueDiligence,
-            AuditedAt: DateTimeOffset.UtcNow
+            AuditedAt: DateTimeOffset.UtcNow,
+            HazardBreakdown: hazardBreakdown
         );
     }
 
-    private static (string ResolvedName, double Lat, double Lng) ResolveCoordinates(PropertyAuditQuery query)
+    private async Task<(string ResolvedName, double Lat, double Lng)> ResolveCoordinatesAsync(
+        PropertyAuditQuery query,
+        CancellationToken cancellationToken)
     {
         if (query.Latitude.HasValue && query.Longitude.HasValue)
         {
@@ -147,6 +165,7 @@ public class PropertyAuditService(
 
         var text = (query.Address ?? string.Empty).ToLowerInvariant();
 
+        // 1. Check fast Manila landmarks first
         foreach (var landmark in ManilaLandmarks)
         {
             if (text.Contains(landmark.Keyword))
@@ -155,9 +174,63 @@ public class PropertyAuditService(
             }
         }
 
+        // 2. Nationwide Philippine Geocoding (Gazetteer + Cached Nominatim)
+        if (!string.IsNullOrWhiteSpace(query.Address))
+        {
+            var geocoded = geocodingService != null
+                ? await geocodingService.ResolveAsync(query.Address, cancellationToken)
+                : PhGeocodingService.SearchLocalGazetteer(query.Address, 1).FirstOrDefault();
+
+            if (geocoded != null)
+            {
+                return (geocoded.DisplayName, geocoded.Latitude, geocoded.Longitude);
+            }
+        }
+
         // Default to UST España basin as central Manila baseline
         return ("Metro Manila (España Basin Default)", 14.6091, 120.9903);
     }
+
+    private static HazardRiskBreakdownDto BuildHazardBreakdown(IReadOnlyList<Domain.Entities.FloodReport> reports)
+    {
+        HazardRiskSummaryDto Summarize(string hazardType)
+        {
+            var subset = reports.Where(r => string.Equals(r.HazardType, hazardType, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (subset.Count == 0)
+            {
+                return new HazardRiskSummaryDto(0, 1, "Low");
+            }
+
+            if (hazardType == "Flood")
+            {
+                var (s, lvl) = CalculateRiskScore(subset.Count, subset.Max(r => r.EstimatedDepthInches), subset.Average(r => r.EstimatedDepthInches));
+                return new HazardRiskSummaryDto(subset.Count, s, lvl);
+            }
+
+            int freqScore = Math.Min(5, subset.Count * 2);
+            int sevScore = subset.Any(r => r.SeverityLevel == "Critical") ? 5
+                : subset.Any(r => r.SeverityLevel == "High") ? 4
+                : subset.Any(r => r.SeverityLevel == "Moderate") ? 2 : 1;
+            int total = Math.Clamp(freqScore + sevScore, 1, 10);
+            return new HazardRiskSummaryDto(subset.Count, total, ScoreToRiskLevel(total));
+        }
+
+        return new HazardRiskBreakdownDto(
+            Flood: Summarize("Flood"),
+            Fire: Summarize("Fire"),
+            Landslide: Summarize("Landslide"),
+            Earthquake: Summarize("Earthquake"),
+            Roadblock: Summarize("Roadblock")
+        );
+    }
+
+    private static string ScoreToRiskLevel(int score) => score switch
+    {
+        >= 9 => "Extreme",
+        >= 7 => "High",
+        >= 4 => "Moderate",
+        _ => "Low"
+    };
 
     private static (int Score, string Level) CalculateRiskScore(int count, int maxDepth, double avgDepth)
     {

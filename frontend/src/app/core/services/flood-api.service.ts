@@ -7,6 +7,7 @@ import {
   ConfirmReportResponse,
   CreateReportRequest,
   FloodReport,
+  LocationSearchResult,
   NearbyReportsQuery,
   NewsIngestionResult,
   PropertyAuditResponse,
@@ -117,5 +118,12 @@ export class FloodApiService {
       params = params.set('city', city);
     }
     return this.http.get<FloodReport[]>(`${this.baseUrl}/reports/trending`, { params });
+  }
+
+  searchLocations(query: string, limit: number = 5): Observable<LocationSearchResult[]> {
+    const params = new HttpParams()
+      .set('q', query)
+      .set('limit', limit.toString());
+    return this.http.get<LocationSearchResult[]>(`${this.baseUrl}/locations/search`, { params });
   }
 }
