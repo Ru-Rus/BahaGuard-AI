@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FloodReport } from '../../core/models/flood-report.model';
+import { FloodReport, HazardType } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
 
 @Component({
@@ -41,12 +41,12 @@ import { FloodApiService } from '../../core/services/flood-api.service';
             </div>
             <div>
               <h2 class="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-1.5 sm:gap-2">
-                <span>Report Live Flood</span>
+                <span>Report Live Incident</span>
                 <span class="px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] uppercase font-extrabold rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
                   AI Calibrated
                 </span>
               </h2>
-              <p class="text-[11px] sm:text-xs text-slate-400">Crowdsourced & analyzed via Gemini Multimodal Vision</p>
+              <p class="text-[11px] sm:text-xs text-slate-400">Multi-hazard crowdsourcing verified via Gemini Vision</p>
             </div>
           </div>
           <button
@@ -68,6 +68,63 @@ import { FloodApiService } from '../../core/services/flood-api.service';
             </div>
           }
 
+          <!-- Hazard Type Selector -->
+          <div>
+            <span class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              Hazard Type <span class="text-cyan-400">*</span>
+            </span>
+            <div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+              @for (h of hazardOptions; track h.type) {
+                <button
+                  type="button"
+                  (click)="selectHazard(h.type)"
+                  [class]="selectedHazard() === h.type
+                    ? 'bg-cyan-500/20 border-cyan-400 text-white font-bold shadow-md'
+                    : 'bg-slate-950 border-slate-700/80 text-slate-400 hover:text-slate-200 hover:border-slate-600'"
+                  class="flex flex-col items-center justify-center gap-0.5 py-2 px-1.5 rounded-xl border text-[11px] transition active:scale-95"
+                >
+                  <span class="text-base">{{ h.emoji }}</span>
+                  <span>{{ h.label }}</span>
+                </button>
+              }
+            </div>
+          </div>
+
+          <!-- Conditional Fire Alarm / Road Blocked Controls -->
+          @if (selectedHazard() === 'Fire') {
+            <div>
+              <label for="fireAlarmSelect" class="block text-xs font-semibold uppercase tracking-wider text-orange-300 mb-1.5">
+                BFP Fire Alarm Level <span class="text-slate-500 font-normal">(Optional)</span>
+              </label>
+              <select
+                id="fireAlarmSelect"
+                formControlName="fireAlarmLevel"
+                class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-orange-500/40 text-slate-100 text-sm sm:text-xs focus:border-orange-400 outline-none"
+              >
+                <option value="">Not sure / Unconfirmed</option>
+                <option value="1st Alarm">1st Alarm</option>
+                <option value="2nd Alarm">2nd Alarm</option>
+                <option value="3rd Alarm">3rd Alarm</option>
+                <option value="4th Alarm">4th Alarm</option>
+                <option value="5th Alarm">5th Alarm</option>
+                <option value="Task Force Alpha">Task Force Alpha</option>
+                <option value="Task Force Bravo">Task Force Bravo</option>
+                <option value="General Alarm">General Alarm</option>
+              </select>
+            </div>
+          }
+
+          @if (selectedHazard() !== 'Flood') {
+            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                formControlName="isRoadBlocked"
+                class="w-4 h-4 accent-amber-500 rounded"
+              />
+              <span class="text-xs text-slate-200 font-medium">🚧 Roadway is blocked or impassable</span>
+            </label>
+          }
+
           <!-- Taglish Description Input -->
           <div>
             <label for="rawDescription" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
@@ -77,7 +134,7 @@ import { FloodApiService } from '../../core/services/flood-api.service';
               id="rawDescription"
               formControlName="rawDescription"
               rows="3"
-              placeholder="e.g. Hanggang binti na sa may tapat ng UST Dapitan, baha na at di na makadaan ang motor..."
+              [placeholder]="getPlaceholder()"
               class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 text-slate-100 placeholder-slate-500 text-sm sm:text-xs resize-none outline-none transition"
             ></textarea>
             @if (form.controls.rawDescription.touched && form.controls.rawDescription.invalid) {
@@ -88,7 +145,7 @@ import { FloodApiService } from '../../core/services/flood-api.service';
             <div class="mt-2">
               <span class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Quick suggestions:</span>
               <div class="mt-1 flex gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5">
-                @for (preset of quickPresets; track preset.label) {
+                @for (preset of activePresets(); track preset.label) {
                   <button
                     type="button"
                     (click)="applyPreset(preset.text)"
@@ -262,6 +319,15 @@ export class ReportIncidentComponent implements OnInit {
   readonly errorMessage = signal<string | null>(null);
   readonly selectedFile = signal<File | null>(null);
   readonly previewUrl = signal<string | null>(null);
+  readonly selectedHazard = signal<HazardType>('Flood');
+
+  readonly hazardOptions: { type: HazardType; label: string; emoji: string }[] = [
+    { type: 'Flood', label: 'Flood', emoji: '🌊' },
+    { type: 'Fire', label: 'Fire', emoji: '🔥' },
+    { type: 'Landslide', label: 'Landslide', emoji: '⛰️' },
+    { type: 'Earthquake', label: 'Quake', emoji: '🌋' },
+    { type: 'Roadblock', label: 'Roadblock', emoji: '🚧' }
+  ];
 
   readonly cities: string[] = [
     'Manila',
@@ -279,15 +345,47 @@ export class ReportIncidentComponent implements OnInit {
     'Marikina',
     'Parañaque',
     'Las Piñas',
-    'Muntinlupa'
+    'Muntinlupa',
+    'Baguio',
+    'Antipolo',
+    'Bacoor',
+    'Calamba',
+    'Malolos',
+    'San Fernando',
+    'Batangas City',
+    'Legazpi',
+    'Cebu City',
+    'Iloilo City',
+    'Bacolod',
+    'Tacloban',
+    'Davao City',
+    'Cagayan de Oro',
+    'Zamboanga City'
   ];
 
-  readonly quickPresets = [
-    { label: 'UST España', text: 'Hanggang binti na sa may UST España tapat ng UST Main, lubog ang sedan at motor.' },
-    { label: 'Taft Kalaw', text: 'Taft corner T.M. Kalaw abot gutter na ang baha, mabagal na ang usad ng mga sasakyan.' },
-    { label: 'Rizal Blumentritt', text: 'Lagpas gulong na ang baha sa Rizal Ave Blumentritt, impassable na sa kahit anong kotse.' },
-    { label: 'EDSA Megamall', text: 'May naipong baha sa may ilalim ng flyover EDSA Ortigas, passable pa sa mga SUV.' }
-  ];
+  private readonly presetsByHazard: Record<HazardType, { label: string; text: string }[]> = {
+    Flood: [
+      { label: 'UST España', text: 'Hanggang binti na sa may UST España tapat ng UST Main, lubog ang sedan at motor.' },
+      { label: 'Taft Kalaw', text: 'Taft corner T.M. Kalaw abot gutter na ang baha, mabagal na ang usad ng mga sasakyan.' },
+      { label: 'Rizal Blumentritt', text: 'Lagpas gulong na ang baha sa Rizal Ave Blumentritt, impassable na sa kahit anong kotse.' }
+    ],
+    Fire: [
+      { label: 'Tondo 3rd Alarm', text: 'Malaking sunog sa Tondo Manila, 3rd alarm na at sarado ang kalye para sa BFP fire trucks.' },
+      { label: 'Residential Fire', text: 'May nasusunog na residential area, makapal ang usok at naka-1st alarm na ang BFP.' }
+    ],
+    Landslide: [
+      { label: 'Kennon Road', text: 'May pagguho ng lupa at landslide sa Kennon Road Baguio, hindi madaanan ng kahit anong sasakyan.' },
+      { label: 'Marilaque Slide', text: 'Landslide at mudslide sa Marilaque Highway, sarado ang isang lane at delikado ang slope.' }
+    ],
+    Earthquake: [
+      { label: 'Strong Quake', text: 'Malakas na lindol ang naramdaman, may aftershocks at bumagsak na debris sa kalsada.' },
+      { label: 'PHIVOLCS M5.4', text: 'PHIVOLCS: Magnitude 5.4 earthquake felt in the city, inspect bridges and buildings.' }
+    ],
+    Roadblock: [
+      { label: 'Fallen Tree', text: 'Natumbang puno sa gitna ng kalsada, sarado ang daan at hindi makadaan ang mga sasakyan.' },
+      { label: 'Debris / Post', text: 'Bumagsak na poste at debris sa kalsada, impassable at kailangan ng alternate route.' }
+    ]
+  };
 
   readonly form = new FormGroup({
     rawDescription: new FormControl('', {
@@ -307,7 +405,9 @@ export class ReportIncidentComponent implements OnInit {
     longitude: new FormControl<number>(120.9842, {
       nonNullable: true,
       validators: [Validators.required]
-    })
+    }),
+    fireAlarmLevel: new FormControl('', { nonNullable: true }),
+    isRoadBlocked: new FormControl(false, { nonNullable: true })
   });
 
   constructor() {
@@ -324,6 +424,29 @@ export class ReportIncidentComponent implements OnInit {
       latitude: this.currentLat(),
       longitude: this.currentLng()
     });
+  }
+
+  selectHazard(type: HazardType): void {
+    this.selectedHazard.set(type);
+    if (type === 'Landslide' || type === 'Roadblock') {
+      this.form.patchValue({ isRoadBlocked: true });
+    } else if (type === 'Flood') {
+      this.form.patchValue({ fireAlarmLevel: '', isRoadBlocked: false });
+    }
+  }
+
+  activePresets(): { label: string; text: string }[] {
+    return this.presetsByHazard[this.selectedHazard()];
+  }
+
+  getPlaceholder(): string {
+    switch (this.selectedHazard()) {
+      case 'Fire': return 'e.g. Malaking sunog sa Tondo Manila, 3rd alarm na ayon sa BFP...';
+      case 'Landslide': return 'e.g. Pagguho ng lupa sa Kennon Road Baguio, hindi madaanan...';
+      case 'Earthquake': return 'e.g. Malakas na lindol naramdaman, may bitak o debris sa kalsada...';
+      case 'Roadblock': return 'e.g. Natumbang puno sa highway, sarado ang dalawang lane...';
+      default: return 'e.g. Hanggang binti na sa may tapat ng UST Dapitan, baha na at di na makadaan ang motor...';
+    }
   }
 
   onBackdropClick(event: MouseEvent): void {
@@ -370,6 +493,7 @@ export class ReportIncidentComponent implements OnInit {
     this.errorMessage.set(null);
 
     const val = this.form.getRawValue();
+    const hazard = this.selectedHazard();
 
     this.apiService
       .submitReport({
@@ -379,7 +503,10 @@ export class ReportIncidentComponent implements OnInit {
         reporterAlias: val.reporterAlias,
         barangay: val.barangay || undefined,
         city: val.city,
-        photo: this.selectedFile() ?? undefined
+        photo: this.selectedFile() ?? undefined,
+        hazardType: hazard,
+        fireAlarmLevel: hazard === 'Fire' && val.fireAlarmLevel ? val.fireAlarmLevel : undefined,
+        isRoadBlocked: hazard !== 'Flood' ? val.isRoadBlocked : undefined
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -391,7 +518,7 @@ export class ReportIncidentComponent implements OnInit {
         error: (err) => {
           this.isSubmitting.set(false);
           console.error('Error submitting report:', err);
-          const detail = err.error?.detail || err.error?.title || 'Failed to submit flood report. Please try again.';
+          const detail = err.error?.detail || err.error?.title || 'Failed to submit incident report. Please try again.';
           this.errorMessage.set(detail);
         }
       });

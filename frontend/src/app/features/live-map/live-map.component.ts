@@ -10,14 +10,14 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import * as L from 'leaflet';
-import { FloodReport, LocationSearchResult, VehicleType } from '../../core/models/flood-report.model';
+import { FloodReport, HazardType, LocationSearchResult, VehicleType } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
 import { GeolocationService, LandmarkPreset } from '../../core/services/geolocation.service';
 import { SignalRService } from '../../core/services/signalr.service';
 import { DepthIndicatorComponent } from '../../shared/components/depth-indicator.component';
 import { PassabilityBadgeComponent } from '../../shared/components/passability-badge.component';
 import { ReportIncidentComponent } from '../report-incident/report-incident.component';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 
 @Component({
   selector: 'app-live-map',
@@ -62,21 +62,31 @@ import { RouterLink } from '@angular/router';
           </div>
         </div>
 
-        <!-- Action Buttons: Audit & Report Flood -->
-        <div class="flex items-center gap-2">
+        <!-- Action Buttons: Hotlines, Sync, Audit & Report Incident -->
+        <div class="flex items-center gap-1.5 sm:gap-2">
           <!-- Mobile SignalR Dot -->
-          <div class="md:hidden flex items-center pr-1" title="SignalR live alert stream">
+          <div class="md:hidden flex items-center pr-0.5" title="SignalR live alert stream">
             <span
               class="w-2.5 h-2.5 rounded-full"
               [class]="signalrService.isConnected() ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'"
             ></span>
           </div>
 
+          <!-- Emergency Hotlines Button -->
+          <button
+            (click)="isHotlinesOpen.set(true)"
+            title="Philippine Emergency Hotlines (911, BFP, NDRRMC, MMDA, Red Cross)"
+            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 font-semibold text-xs border border-rose-500/35 transition shadow-sm active:scale-95"
+          >
+            <span>🚨</span>
+            <span class="hidden md:inline">Hotlines</span>
+          </button>
+
           <!-- News Alert Sync Button -->
           <button
             (click)="triggerNewsIngest()"
             [disabled]="isIngestingNews()"
-            title="Ingest latest MMDA and PAGASA disaster news feeds"
+            title="Ingest latest accredited PH disaster news & official agency feeds"
             class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-cyan-300 font-medium text-xs border border-slate-700/80 transition shadow-sm active:scale-95 disabled:opacity-50"
           >
             <span [class.animate-spin]="isIngestingNews()">📡</span>
@@ -92,13 +102,13 @@ import { RouterLink } from '@angular/router';
             <span class="hidden xs:inline sm:inline">Auditor</span>
           </a>
 
-          <!-- Desktop Report Flood Button -->
+          <!-- Desktop Report Incident Button -->
           <button
             (click)="isReportModalOpen.set(true)"
             class="hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-cyan-500/25 transition active:scale-95"
           >
             <span>📸</span>
-            <span>Report Flood</span>
+            <span>Report Incident</span>
           </button>
         </div>
       </header>
@@ -151,59 +161,87 @@ import { RouterLink } from '@angular/router';
           }
         </div>
 
-        <!-- Vehicle Filter Bar -->
-        <div class="p-1 sm:p-1.5 rounded-2xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 shadow-2xl flex items-center justify-between w-full sm:w-auto sm:justify-center gap-1 pointer-events-auto">
-          <div class="px-2.5 py-1 text-xs font-semibold text-slate-400 uppercase tracking-wider hidden lg:block">
-            Vehicle:
-          </div>
-
+        <!-- Multi-Hazard Filter Chips -->
+        <div class="w-full flex items-center justify-start sm:justify-center gap-1 overflow-x-auto no-scrollbar px-1 pointer-events-auto">
+          @for (chip of hazardFilterChips; track chip.value) {
+            <button
+              (click)="setHazardFilter(chip.value)"
+              [class]="selectedHazard() === chip.value
+                ? 'bg-cyan-500 text-slate-950 font-bold shadow-md border-cyan-400'
+                : 'bg-slate-900/90 text-slate-300 hover:bg-slate-800 border-slate-700/80'"
+              class="whitespace-nowrap flex-shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] border backdrop-blur-md transition active:scale-95"
+            >
+              <span>{{ chip.emoji }}</span>
+              <span>{{ chip.label }}</span>
+            </button>
+          }
           <button
-            (click)="setVehicleFilter('All')"
-            [class]="selectedVehicle() === 'All'
-              ? 'bg-cyan-500 text-slate-950 shadow-md font-bold'
-              : 'text-slate-300 hover:bg-slate-800'"
-            class="flex-1 sm:flex-none flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs transition"
+            (click)="toggleTrendingOnly()"
+            [class]="trendingOnly()
+              ? 'bg-orange-500 text-slate-950 font-bold shadow-md border-orange-400'
+              : 'bg-slate-900/90 text-orange-300 hover:bg-slate-800 border-orange-500/40'"
+            class="whitespace-nowrap flex-shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] border backdrop-blur-md transition active:scale-95"
           >
-            <span>🧭</span>
-            <span class="hidden sm:inline">All Floods</span>
-            <span class="sm:hidden">All</span>
-          </button>
-
-          <button
-            (click)="setVehicleFilter('Motorcycle')"
-            [class]="selectedVehicle() === 'Motorcycle'
-              ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
-              : 'text-slate-300 hover:bg-slate-800'"
-            class="flex-1 sm:flex-none flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs transition"
-          >
-            <span>🏍️</span>
-            <span class="hidden sm:inline">Motorcycle</span>
-            <span class="sm:hidden">Moto</span>
-          </button>
-
-          <button
-            (click)="setVehicleFilter('Sedan')"
-            [class]="selectedVehicle() === 'Sedan'
-              ? 'bg-blue-500 text-slate-950 shadow-md font-bold'
-              : 'text-slate-300 hover:bg-slate-800'"
-            class="flex-1 sm:flex-none flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs transition"
-          >
-            <span>🚗</span>
-            <span>Sedan</span>
-          </button>
-
-          <button
-            (click)="setVehicleFilter('Suv')"
-            [class]="selectedVehicle() === 'Suv'
-              ? 'bg-emerald-500 text-slate-950 shadow-md font-bold'
-              : 'text-slate-300 hover:bg-slate-800'"
-            class="flex-1 sm:flex-none flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs transition"
-          >
-            <span>🚙</span>
-            <span class="hidden sm:inline">SUV / Jeep</span>
-            <span class="sm:hidden">SUV</span>
+            <span>📈</span>
+            <span>Trending</span>
           </button>
         </div>
+
+        <!-- Vehicle Filter Bar (Shown for Flood or All Hazards) -->
+        @if (selectedHazard() === 'All' || selectedHazard() === 'Flood') {
+          <div class="p-1 sm:p-1.5 rounded-2xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 shadow-2xl flex items-center justify-between w-full sm:w-auto sm:justify-center gap-1 pointer-events-auto">
+            <div class="px-2.5 py-1 text-xs font-semibold text-slate-400 uppercase tracking-wider hidden lg:block">
+              Vehicle:
+            </div>
+
+            <button
+              (click)="setVehicleFilter('All')"
+              [class]="selectedVehicle() === 'All'
+                ? 'bg-cyan-500 text-slate-950 shadow-md font-bold'
+                : 'text-slate-300 hover:bg-slate-800'"
+              class="flex-1 sm:flex-none flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs transition"
+            >
+              <span>🧭</span>
+              <span class="hidden sm:inline">All Vehicles</span>
+              <span class="sm:hidden">All</span>
+            </button>
+
+            <button
+              (click)="setVehicleFilter('Motorcycle')"
+              [class]="selectedVehicle() === 'Motorcycle'
+                ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
+                : 'text-slate-300 hover:bg-slate-800'"
+              class="flex-1 sm:flex-none flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs transition"
+            >
+              <span>🏍️</span>
+              <span class="hidden sm:inline">Motorcycle</span>
+              <span class="sm:hidden">Moto</span>
+            </button>
+
+            <button
+              (click)="setVehicleFilter('Sedan')"
+              [class]="selectedVehicle() === 'Sedan'
+                ? 'bg-blue-500 text-slate-950 shadow-md font-bold'
+                : 'text-slate-300 hover:bg-slate-800'"
+              class="flex-1 sm:flex-none flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs transition"
+            >
+              <span>🚗</span>
+              <span>Sedan</span>
+            </button>
+
+            <button
+              (click)="setVehicleFilter('Suv')"
+              [class]="selectedVehicle() === 'Suv'
+                ? 'bg-emerald-500 text-slate-950 shadow-md font-bold'
+                : 'text-slate-300 hover:bg-slate-800'"
+              class="flex-1 sm:flex-none flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs transition"
+            >
+              <span>🚙</span>
+              <span class="hidden sm:inline">SUV / Jeep</span>
+              <span class="sm:hidden">SUV</span>
+            </button>
+          </div>
+        }
 
         <!-- Horizontal Hotspots Bar (Touch Friendly on Mobile) -->
         <div class="w-full flex items-center justify-start sm:justify-center gap-1.5 overflow-x-auto no-scrollbar py-1 px-1 pointer-events-auto">
@@ -351,27 +389,77 @@ import { RouterLink } from '@angular/router';
       <!-- Desktop Quick Info Floating Card on Left -->
       <div class="hidden lg:block absolute bottom-6 left-6 z-20 w-80 p-4 rounded-2xl bg-slate-900/90 backdrop-blur-md border border-slate-800 shadow-xl text-xs">
         <h3 class="font-bold text-white text-sm mb-1 flex items-center gap-1.5">
-          <span>🚦</span>
-          <span>Passability Legend ({{ selectedVehicle() }})</span>
+          <span>🗺️</span>
+          <span>Multi-Hazard &amp; Trust Legend</span>
         </h3>
-        <p class="text-slate-400 mb-3">Street pins dynamically re-color based on your selected vehicle's water clearance.</p>
-        <div class="space-y-1.5">
-          <div class="flex items-center gap-2">
-            <span class="w-3 h-3 rounded-full bg-emerald-500 shadow-sm shadow-emerald-500/50"></span>
-            <span class="text-slate-200">Safe / Passable for {{ selectedVehicle() }}</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="w-3 h-3 rounded-full bg-amber-500 shadow-sm shadow-amber-500/50"></span>
-            <span class="text-slate-200">Caution (Tire-deep water level)</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="w-3 h-3 rounded-full bg-rose-500 shadow-sm shadow-rose-500/50"></span>
-            <span class="text-slate-200">Hazard / Submerged (Do not enter)</span>
-          </div>
+        <div class="grid grid-cols-2 gap-1.5 mt-2 text-[11px]">
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-cyan-500"></span><span>🌊 Flood (Baha)</span></div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span><span>🔥 Fire (Sunog)</span></div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-600"></span><span>⛰️ Landslide</span></div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span><span>🌋 Earthquake</span></div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-yellow-500"></span><span>🚧 Roadblock</span></div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full ring-2 ring-orange-400 bg-orange-500"></span><span>📈 Trending</span></div>
+        </div>
+        <div class="mt-2.5 pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] text-slate-400">
+          <span>🏛️ Official Agency</span>
+          <span>📰 Accredited News</span>
+          <span>👥 Citizen</span>
         </div>
       </div>
 
-      <!-- Report Flood Incident Modal -->
+      <!-- Philippine Emergency Hotlines Modal -->
+      @if (isHotlinesOpen()) {
+        <div
+          class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-md"
+          (click)="isHotlinesOpen.set(false)"
+          (keydown.escape)="isHotlinesOpen.set(false)"
+          tabindex="-1"
+        >
+          <div
+            class="w-full sm:max-w-md bg-slate-900 border-t sm:border border-slate-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden text-slate-100"
+            (click)="$event.stopPropagation()"
+          >
+            <div class="px-5 py-4 bg-gradient-to-r from-rose-950/60 via-slate-900 to-slate-900 border-b border-slate-800 flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <span class="text-xl">🚨</span>
+                <div>
+                  <h2 class="text-base font-bold text-white">PH Emergency Hotlines</h2>
+                  <p class="text-[11px] text-slate-400">Tap any number to call immediately</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                (click)="isHotlinesOpen.set(false)"
+                class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition"
+                aria-label="Close hotlines"
+              >
+                ✕
+              </button>
+            </div>
+            <div class="p-4 space-y-2 max-h-[70dvh] overflow-y-auto">
+              @for (item of emergencyHotlines; track item.name) {
+                <a
+                  [href]="'tel:' + item.tel"
+                  class="flex items-center justify-between p-3 rounded-2xl bg-slate-950/80 hover:bg-slate-800/80 border border-slate-800 transition active:scale-[0.99]"
+                >
+                  <div>
+                    <div class="text-xs font-bold text-white flex items-center gap-1.5">
+                      <span>{{ item.emoji }}</span>
+                      <span>{{ item.name }}</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mt-0.5">{{ item.scope }}</p>
+                  </div>
+                  <span class="px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 font-mono font-bold text-xs whitespace-nowrap">
+                    {{ item.display }}
+                  </span>
+                </a>
+              }
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- Report Incident Modal -->
       @if (isReportModalOpen()) {
         <app-report-incident
           [currentLat]="geoService.currentCoords().lat"
@@ -386,6 +474,7 @@ import { RouterLink } from '@angular/router';
 export class LiveMapComponent implements OnInit {
   private readonly mapContainer = viewChild.required<ElementRef<HTMLDivElement>>('mapContainer');
   private readonly apiService = inject(FloodApiService);
+  private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
   public readonly signalrService = inject(SignalRService);
   public readonly geoService = inject(GeolocationService);
@@ -394,7 +483,10 @@ export class LiveMapComponent implements OnInit {
   private markersLayer: L.LayerGroup | null = null;
 
   public readonly selectedVehicle = signal<VehicleType>('All');
+  public readonly selectedHazard = signal<HazardType | 'All'>('All');
+  public readonly trendingOnly = signal<boolean>(false);
   public readonly isReportModalOpen = signal<boolean>(false);
+  public readonly isHotlinesOpen = signal<boolean>(false);
   public readonly showMobileLegend = signal<boolean>(false);
   public readonly showTrendingPanel = signal<boolean>(true);
   public readonly isIngestingNews = signal<boolean>(false);
@@ -405,6 +497,24 @@ export class LiveMapComponent implements OnInit {
   public readonly searchResults = signal<LocationSearchResult[]>([]);
   public readonly isSearchingLocation = signal<boolean>(false);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  public readonly hazardFilterChips: { value: HazardType | 'All'; label: string; emoji: string }[] = [
+    { value: 'All', label: 'All', emoji: '🧭' },
+    { value: 'Flood', label: 'Flood', emoji: '🌊' },
+    { value: 'Fire', label: 'Fire', emoji: '🔥' },
+    { value: 'Landslide', label: 'Landslide', emoji: '⛰️' },
+    { value: 'Earthquake', label: 'Quake', emoji: '🌋' },
+    { value: 'Roadblock', label: 'Roadblock', emoji: '🚧' }
+  ];
+
+  public readonly emergencyHotlines = [
+    { emoji: '🆘', name: 'National Emergency Hotline', scope: 'Police, Fire, Medical (Nationwide 24/7)', display: '911', tel: '911' },
+    { emoji: '🔥', name: 'Bureau of Fire Protection (BFP)', scope: 'Fire Response & Rescue Dispatch', display: '(02) 8426-0219', tel: '+63284260219' },
+    { emoji: '🌀', name: 'NDRRMC Operations Center', scope: 'National Disaster Risk Reduction', display: '(02) 8911-5061', tel: '+63289115061' },
+    { emoji: '🚦', name: 'MMDA Metrobase', scope: 'Metro Manila Flood & Traffic Rescue', display: '136', tel: '136' },
+    { emoji: '🏥', name: 'Philippine Red Cross', scope: 'Ambulance, Blood & Disaster Relief', display: '143', tel: '143' },
+    { emoji: '🌋', name: 'DOST-PHIVOLCS', scope: 'Earthquake & Volcano Monitoring', display: '(02) 8426-1468', tel: '+63284261468' }
+  ];
 
   ngOnInit(): void {
     // Listen for live SignalR flood pushes
@@ -426,6 +536,18 @@ export class LiveMapComponent implements OnInit {
     this.initMap();
     this.loadNearbyReports();
     this.loadTrendingHotspots();
+
+    // Support shareable deep-links (?incident=<id>)
+    const incidentId = this.route.snapshot.queryParamMap.get('incident');
+    if (incidentId) {
+      this.apiService
+        .getReportById(incidentId)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (report) => this.focusOnTrendingHotspot(report),
+          error: () => { /* ignore invalid deep-link IDs */ }
+        });
+    }
   }
 
   private initMap(): void {
@@ -676,16 +798,37 @@ export class LiveMapComponent implements OnInit {
     this.handleLiveReportPushed(report);
   }
 
+  public setHazardFilter(hazard: HazardType | 'All'): void {
+    this.selectedHazard.set(hazard);
+    this.renderMarkers();
+  }
+
+  public toggleTrendingOnly(): void {
+    this.trendingOnly.set(!this.trendingOnly());
+    this.renderMarkers();
+  }
+
   private renderMarkers(): void {
     if (!this.markersLayer) return;
 
     this.markersLayer.clearLayers();
-    const reports = this.activeReports();
     const vehicle = this.selectedVehicle();
+    const hazardFilter = this.selectedHazard();
+    const onlyTrending = this.trendingOnly();
 
-    reports.forEach((report) => {
-      const pinColor = this.getPinColor(report, vehicle);
-      const icon = this.createPinIcon(pinColor, report.depthCategory);
+    const filtered = this.activeReports().filter((report) => {
+      const reportHazard = report.hazardType ?? 'Flood';
+      if (hazardFilter !== 'All' && reportHazard !== hazardFilter) {
+        return false;
+      }
+      if (onlyTrending && !report.isTrending) {
+        return false;
+      }
+      return true;
+    });
+
+    filtered.forEach((report) => {
+      const icon = this.createHazardPinIcon(report, vehicle);
 
       const marker = L.marker([report.latitude, report.longitude], { icon })
         .bindPopup(this.createPopupContent(report), {
@@ -716,15 +859,48 @@ export class LiveMapComponent implements OnInit {
     }
   }
 
-  private createPinIcon(color: 'green' | 'amber' | 'red', depth: string): L.DivIcon {
-    const bg = color === 'green' ? 'bg-emerald-500' : color === 'amber' ? 'bg-amber-500' : 'bg-rose-600';
-    const ping = color === 'green' ? 'bg-emerald-400' : color === 'amber' ? 'bg-amber-400' : 'bg-rose-500';
+  private createHazardPinIcon(report: FloodReport, vehicle: VehicleType): L.DivIcon {
+    const hazard = report.hazardType ?? 'Flood';
+    let bg = 'bg-cyan-600';
+    let ping = 'bg-cyan-400';
+    let label = '🌊';
+
+    if (hazard === 'Fire') {
+      bg = 'bg-gradient-to-tr from-red-600 to-orange-500';
+      ping = 'bg-orange-400';
+      label = '🔥';
+    } else if (hazard === 'Landslide') {
+      bg = 'bg-amber-700';
+      ping = 'bg-amber-400';
+      label = '⛰️';
+    } else if (hazard === 'Earthquake') {
+      bg = 'bg-purple-600';
+      ping = 'bg-purple-400';
+      label = report.magnitude ? `M${report.magnitude.toFixed(1)}` : '🌋';
+    } else if (hazard === 'Roadblock') {
+      bg = 'bg-yellow-600';
+      ping = 'bg-yellow-400';
+      label = '🚧';
+    } else {
+      const color = this.getPinColor(report, vehicle);
+      bg = color === 'green' ? 'bg-emerald-500' : color === 'amber' ? 'bg-amber-500' : 'bg-rose-600';
+      ping = color === 'green' ? 'bg-emerald-400' : color === 'amber' ? 'bg-amber-400' : 'bg-rose-500';
+      label = report.depthCategory === 'Gutter' ? '4"'
+        : report.depthCategory === 'HalfTire' ? '10"'
+        : report.depthCategory === 'Knee' ? '15"'
+        : '⚠️';
+    }
+
+    const trendingHalo = report.isTrending
+      ? '<div class="absolute w-11 h-11 rounded-full border-2 border-orange-400 animate-ping opacity-80"></div>'
+      : '';
 
     const html = `
       <div class="relative flex items-center justify-center cursor-pointer transform hover:scale-110 transition">
-        <div class="absolute w-8 h-8 rounded-full ${ping} animate-ping opacity-60"></div>
-        <div class="relative w-8 h-8 rounded-2xl ${bg} border-2 border-white shadow-xl flex items-center justify-center text-white text-xs font-black">
-          ${depth === 'Gutter' ? '4"' : depth === 'HalfTire' ? '10"' : depth === 'Knee' ? '15"' : '⚠️'}
+        ${trendingHalo}
+        <div class="absolute w-8 h-8 rounded-full ${ping} animate-ping opacity-55"></div>
+        <div class="relative w-8 h-8 rounded-2xl ${bg} border-2 ${report.isTrending ? 'border-orange-300' : 'border-white'} shadow-xl flex items-center justify-center text-white text-[11px] font-black">
+          ${label}
         </div>
       </div>
     `;
@@ -738,39 +914,67 @@ export class LiveMapComponent implements OnInit {
     });
   }
 
+  private escapeHtml(text: string | undefined | null): string {
+    if (!text) return '';
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  private sanitizeExternalUrl(url: string | undefined | null): string | null {
+    if (!url) return null;
+    const trimmed = url.trim();
+    if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+      return this.escapeHtml(trimmed);
+    }
+    return null;
+  }
+
   private createPopupContent(report: FloodReport): string {
+    const hazard = report.hazardType ?? 'Flood';
+    const safeLocation = this.escapeHtml(report.extractedLocationName);
+    const safeDesc = this.escapeHtml(report.rawDescription);
+    const safeSourceName = this.escapeHtml(report.sourceName || report.reporterAlias || 'Citizen Reporter');
+
     const photoTag = report.imageUrl
       ? `<div class="w-full h-32 overflow-hidden rounded-t-xl bg-slate-950">
-           <img src="${report.imageUrl}" alt="Flood incident" class="w-full h-full object-cover">
+           <img src="${this.escapeHtml(report.imageUrl)}" alt="Incident photo" class="w-full h-full object-cover">
          </div>`
       : '';
 
-    const isOfficialSource = this.isOfficial(report);
-    const sourceTag = isOfficialSource
-      ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
-           <span>🚨</span>
-           <span>${report.reporterAlias}</span>
-         </span>`
-      : `<span class="text-slate-400 text-[10px]">Reported by ${report.reporterAlias || 'Metro Commuter'}</span>`;
+    // Trust Badge by SourceTier
+    let trustBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">👥 Citizen Report · ${safeSourceName}</span>`;
+    if (report.sourceTier === 'OfficialAgency') {
+      trustBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">🏛️ Official Agency · ${safeSourceName}</span>`;
+    } else if (report.sourceTier === 'AccreditedNews' || this.isOfficial(report)) {
+      trustBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">📰 Accredited News · ${safeSourceName}</span>`;
+    }
 
-    return `
-      <div class="p-4 bg-slate-900 text-slate-100 rounded-2xl text-xs max-w-xs">
-        ${photoTag}
-        <div class="mt-2 flex items-center justify-between gap-1">
-          <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-800 text-cyan-400 border border-slate-700">
-            ${report.depthCategory} (${report.estimatedDepthInches}")
-          </span>
-          <span class="text-slate-400 text-[10px]">AI Conf: ${Math.round(report.aiConfidenceScore * 100)}%</span>
-        </div>
+    const trendingBadge = report.isTrending
+      ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-orange-500/25 text-orange-300 border border-orange-500/40">🔥 Trending (${report.corroborationCount ?? 1}x)</span>`
+      : (report.corroborationCount && report.corroborationCount > 1
+        ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-800 text-slate-300 border border-slate-700">${report.corroborationCount}x confirmed</span>`
+        : '');
 
-        <div class="mt-1.5 flex items-center">
-          ${sourceTag}
-        </div>
+    let hazardPill = `${this.getHazardEmoji(hazard)} ${this.escapeHtml(hazard)}`;
+    if (hazard === 'Flood') {
+      hazardPill = `🌊 ${this.escapeHtml(report.depthCategory)} (${report.estimatedDepthInches}")`;
+    } else if (hazard === 'Fire' && report.fireAlarmLevel) {
+      hazardPill = `🔥 Fire · ${this.escapeHtml(report.fireAlarmLevel)}`;
+    } else if (hazard === 'Earthquake' && report.magnitude) {
+      hazardPill = `🌋 Quake · M${report.magnitude.toFixed(1)}`;
+    }
 
-        <h4 class="mt-2 font-bold text-white text-sm leading-snug">${report.extractedLocationName}</h4>
-        <p class="mt-1 text-slate-300 italic whitespace-pre-line">"${report.rawDescription}"</p>
+    const safeLink = this.sanitizeExternalUrl(report.sourceUrl);
+    const sourceLinkHtml = safeLink
+      ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 underline">Read Original Report ↗</a>`
+      : '';
 
-        <div class="mt-3 pt-2 border-t border-slate-800 space-y-1">
+    const roadStatusHtml = hazard === 'Flood'
+      ? `<div class="mt-3 pt-2 border-t border-slate-800 space-y-1">
           <div class="flex justify-between items-center text-[11px]">
             <span>🏍️ Motorcycle:</span>
             <span class="${report.passableMotorcycle ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}">
@@ -789,7 +993,32 @@ export class LiveMapComponent implements OnInit {
               ${report.passableSuvJeepney ? 'Passable' : 'Submerged'}
             </span>
           </div>
+        </div>`
+      : `<div class="mt-3 pt-2 border-t border-slate-800 flex items-center justify-between text-[11px]">
+          <span>Severity: <b class="text-amber-300">${this.escapeHtml(report.severityLevel ?? 'Moderate')}</b></span>
+          <span class="${report.isRoadBlocked ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}">
+            ${report.isRoadBlocked ? '🚧 Road Blocked' : '✅ Roads Open'}
+          </span>
+        </div>`;
+
+    return `
+      <div class="p-4 bg-slate-900 text-slate-100 rounded-2xl text-xs max-w-xs">
+        ${photoTag}
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-1">
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-800 text-cyan-400 border border-slate-700">
+            ${hazardPill}
+          </span>
+          ${trendingBadge}
         </div>
+
+        <div class="mt-1.5 flex flex-wrap items-center gap-1">
+          ${trustBadge}
+        </div>
+
+        <h4 class="mt-2 font-bold text-white text-sm leading-snug">${safeLocation}</h4>
+        <p class="mt-1 text-slate-300 italic whitespace-pre-line">"${safeDesc}"</p>
+        ${sourceLinkHtml}
+        ${roadStatusHtml}
       </div>
     `;
   }
