@@ -68,4 +68,14 @@ public class NewsAlertsController(
         var alerts = await ingestionService.GetRecentOfficialAlertsAsync(limit, hazardType, sourceTier, cancellationToken);
         return Ok(alerts);
     }
+
+    /// <summary>
+    /// Lists the official Philippine government agencies and accredited news outlets trusted by the ingestion engine.
+    /// </summary>
+    [HttpGet("sources")]
+    [ProducesResponseType(typeof(IReadOnlyList<TrustedSourceDto>), StatusCodes.Status200OK)]
+    public IActionResult GetTrustedSources()
+    {
+        return Ok(ingestionService.GetTrustedSources());
+    }
 }

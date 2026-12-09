@@ -12,6 +12,7 @@ public class BahaGuardDbContext : DbContext, IBahaGuardDbContext
     }
 
     public DbSet<FloodReport> FloodReports => Set<FloodReport>();
+    public DbSet<IngestedArticle> IngestedArticles => Set<IngestedArticle>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -141,6 +142,58 @@ public class BahaGuardDbContext : DbContext, IBahaGuardDbContext
 
             entity.HasIndex(e => new { e.IsTrending, e.TrendScore })
                 .HasDatabaseName("IX_FloodReports_IsTrending_TrendScore");
+        });
+
+        modelBuilder.Entity<IngestedArticle>(entity =>
+        {
+            entity.ToTable("IngestedArticles");
+
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id)
+                .HasDefaultValueSql("NEWID()");
+
+            entity.Property(e => e.ArticleHash)
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.Property(e => e.Title)
+                .HasMaxLength(300)
+                .IsRequired();
+
+            entity.Property(e => e.SourceName)
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(e => e.SourceDomain)
+                .HasMaxLength(150);
+
+            entity.Property(e => e.SourceTier)
+                .HasMaxLength(30)
+                .HasDefaultValue("AccreditedNews")
+                .IsRequired();
+
+            entity.Property(e => e.SourceUrl)
+                .HasMaxLength(500);
+
+            entity.Property(e => e.PublishedAt)
+                .IsRequired();
+
+            entity.Property(e => e.IngestedAt)
+                .HasDefaultValueSql("SYSDATETIMEOFFSET()")
+                .IsRequired();
+
+            entity.Property(e => e.WasAccepted)
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(e => e.LinkedReportId);
+
+            entity.HasIndex(e => e.ArticleHash)
+                .IsUnique()
+                .HasDatabaseName("UX_IngestedArticles_ArticleHash");
+
+            entity.HasIndex(e => e.IngestedAt)
+                .HasDatabaseName("IX_IngestedArticles_IngestedAt");
         });
     }
 }

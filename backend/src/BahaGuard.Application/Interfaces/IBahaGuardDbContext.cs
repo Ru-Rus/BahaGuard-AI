@@ -6,5 +6,6 @@ namespace BahaGuard.Application.Interfaces;
 public interface IBahaGuardDbContext
 {
     DbSet<FloodReport> FloodReports { get; }
+    DbSet<IngestedArticle> IngestedArticles { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

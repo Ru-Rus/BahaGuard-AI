@@ -8,7 +8,8 @@ public record NewsAlertItem(
     string Description,
     string Source,
     DateTimeOffset PublishedAt,
-    string? Link = null
+    string? Link = null,
+    string? PublisherUrl = null
 );
 
 /// <summary>
@@ -51,6 +52,16 @@ public record ExtractedNewsFloodDto(
 );
 
 /// <summary>
+/// Describes an accredited Philippine government agency or news outlet trusted by the ingestion engine.
+/// </summary>
+public record TrustedSourceDto(
+    string Name,
+    string Domain,
+    string Tier,
+    string Category
+);
+
+/// <summary>
 /// Summary response for an automated or manual news feed ingestion execution.
 /// </summary>
 public record NewsIngestionResultDto(
@@ -61,5 +72,7 @@ public record NewsIngestionResultDto(
     int ItemsSkippedNonFlood,
     IReadOnlyList<FloodReportResponseDto> CreatedReports,
     IReadOnlyList<FloodReportResponseDto> MergedReports,
-    DateTimeOffset ProcessedAt
+    DateTimeOffset ProcessedAt,
+    int ItemsSkippedUntrusted = 0,
+    int ItemsSkippedAlreadyIngested = 0
 );

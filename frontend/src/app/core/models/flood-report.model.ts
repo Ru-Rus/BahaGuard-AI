@@ -113,6 +113,13 @@ export interface ConfirmReportResponse {
   message: string;
 }
 
+export interface TrustedSource {
+  name: string;
+  domain: string;
+  tier: SourceTier;
+  category: string;
+}
+
 export interface NewsIngestionResult {
   totalItemsPolled: number;
   floodIncidentsDetected: number;
@@ -122,5 +129,7 @@ export interface NewsIngestionResult {
   createdReports: FloodReport[];
   mergedReports: FloodReport[];
   processedAt: string;
+  itemsSkippedUntrusted?: number;
+  itemsSkippedAlreadyIngested?: number;
 }
 
