@@ -79,6 +79,18 @@ public class ReportsController(
                     detail: "File MIME type does not match supported image formats.");
             }
 
+            // Magic-byte signature check to prevent spoofed file uploads
+            await using (var validationStream = request.Photo.OpenReadStream())
+            {
+                if (!BahaGuard.Api.Security.ImageUploadValidator.HasValidImageSignature(validationStream))
+                {
+                    return Problem(
+                        statusCode: StatusCodes.Status400BadRequest,
+                        title: "Invalid image signature",
+                        detail: "Uploaded file header does not match a valid JPEG, PNG, or WEBP image.");
+                }
+            }
+
             // Save uploaded photo securely
             var uploadsFolder = Path.Combine(environment.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "uploads"), "reports");
             Directory.CreateDirectory(uploadsFolder);

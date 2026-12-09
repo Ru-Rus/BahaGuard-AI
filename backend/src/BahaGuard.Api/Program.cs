@@ -76,6 +76,20 @@ builder.Services.AddRateLimiter(rateLimiterOptions =>
                 QueueLimit = 0
             });
     });
+
+    // Stricter rate limit for manual news ingestion triggers (5 requests/min per IP)
+    rateLimiterOptions.AddPolicy("NewsIngestPolicy", httpContext =>
+    {
+        var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: clientIp,
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+    });
 });
 
 var app = builder.Build();
@@ -92,6 +106,7 @@ app.Use(async (context, next) =>
     context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
     context.Response.Headers.Append("X-Frame-Options", "DENY");
     context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
+    context.Response.Headers.Append("Permissions-Policy", "geolocation=(self), camera=(self), microphone=()");
     await next();
 });
 
@@ -128,14 +143,66 @@ app.UseRateLimiter();
 app.MapControllers();
 app.MapHub<FloodAlertHub>("/hubs/flood-alerts");
 
-// Health check endpoint
-app.MapGet("/api/health", () => Results.Ok(new
+// Operational liveness & readiness telemetry endpoint
+app.MapGet("/api/health", async (
+    BahaGuard.Infrastructure.Data.BahaGuardDbContext db,
+    IConfiguration config,
+    CancellationToken ct) =>
 {
-    Status = "Healthy",
-    Service = "BahaGuard AI API",
-    Timestamp = DateTimeOffset.UtcNow,
-    Version = "1.0.0"
-}));
+    bool dbConnected = false;
+    int activeReportsCount = 0;
+    int cachedArticlesCount = 0;
+    DateTimeOffset? lastIngestedAt = null;
+
+    try
+    {
+        using var dbTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        dbTimeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+        var dbCt = dbTimeoutCts.Token;
+
+        dbConnected = await db.Database.CanConnectAsync(dbCt);
+        if (dbConnected)
+        {
+            var now = DateTimeOffset.UtcNow;
+            activeReportsCount = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(
+                db.FloodReports.Where(r => r.Status == "Active" && r.ExpiresAt > now), dbCt);
+            cachedArticlesCount = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(
+                db.IngestedArticles, dbCt);
+            lastIngestedAt = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
+                db.IngestedArticles
+                    .OrderByDescending(a => a.IngestedAt)
+                    .Select(a => (DateTimeOffset?)a.IngestedAt), dbCt);
+        }
+    }
+    catch
+    {
+        dbConnected = false;
+    }
+
+    bool geminiConfigured = !string.IsNullOrWhiteSpace(config["GEMINI_API_KEY"])
+        || !string.IsNullOrWhiteSpace(config["Gemini:ApiKey"])
+        || !string.IsNullOrWhiteSpace(config["Google:ApiKey"]);
+
+    return Results.Ok(new
+    {
+        Status = "Healthy",
+        Service = "BahaGuard AI API",
+        Timestamp = DateTimeOffset.UtcNow,
+        Version = "2.0.0",
+        Database = new
+        {
+            Connected = dbConnected,
+            Status = dbConnected ? "Connected" : "Unavailable",
+            ActiveReportsCount = activeReportsCount,
+            CachedArticlesCount = cachedArticlesCount,
+            LastIngestedAt = lastIngestedAt
+        },
+        Ai = new
+        {
+            GeminiConfigured = geminiConfigured
+        }
+    });
+});
 
 // Auto-seed historical flood records for Property Risk Auditor
 using (var scope = app.Services.CreateScope())
