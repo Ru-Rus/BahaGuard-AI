@@ -22,4 +22,10 @@ public interface IFloodReportService
         Guid id,
         ConfirmReportRequestDto request,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<FloodReportResponseDto>> GetTrendingHotspotsAsync(
+        int limit = 10,
+        string? hazardType = null,
+        string? city = null,
+        CancellationToken cancellationToken = default);
 }

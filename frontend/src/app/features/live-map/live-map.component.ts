@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import * as L from 'leaflet';
-import { FloodReport, VehicleType } from '../../core/models/flood-report.model';
+import { FloodReport, LocationSearchResult, VehicleType } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
 import { GeolocationService, LandmarkPreset } from '../../core/services/geolocation.service';
 import { SignalRService } from '../../core/services/signalr.service';
@@ -41,11 +41,11 @@ import { RouterLink } from '@angular/router';
             <div class="flex items-center gap-1.5 sm:gap-2">
               <h1 class="font-extrabold text-base sm:text-lg text-white tracking-tight">BahaGuard AI</h1>
               <span class="px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold uppercase rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
-                <span class="sm:hidden">MM</span>
-                <span class="hidden sm:inline">Metro Manila</span>
+                <span class="sm:hidden">PH</span>
+                <span class="hidden sm:inline">Philippines</span>
               </span>
             </div>
-            <p class="hidden sm:block text-xs text-slate-400">Live Crowdsourced & AI-Verified Flood Passability</p>
+            <p class="hidden sm:block text-xs text-slate-400">Live Multi-Hazard &amp; Verified Incident Intelligence</p>
           </div>
         </div>
 
@@ -103,8 +103,54 @@ import { RouterLink } from '@angular/router';
         </div>
       </header>
 
-      <!-- Floating Controls: Vehicle Selector & Horizontal Hotspots -->
+      <!-- Floating Controls: Nationwide Search, Vehicle Selector & Horizontal Hotspots -->
       <div class="absolute top-14 sm:top-20 left-1/2 -translate-x-1/2 z-20 w-[96%] max-w-xl flex flex-col gap-1.5 items-center pointer-events-none">
+        <!-- Nationwide PH Location Search Bar -->
+        <div class="relative w-full pointer-events-auto">
+          <div class="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-900/92 backdrop-blur-md border border-slate-700/80 shadow-xl">
+            <span class="text-slate-400 text-xs">🔍</span>
+            <input
+              type="text"
+              [value]="searchQuery()"
+              (input)="onSearchInput($event)"
+              placeholder="Search any PH city, highway, or barangay (e.g. Baguio, Cebu, Davao, Tondo)..."
+              class="flex-1 bg-transparent text-xs text-slate-100 placeholder-slate-400 outline-none"
+            />
+            @if (isSearchingLocation()) {
+              <span class="w-3 h-3 border-2 border-cyan-400/30 border-t-cyan-400 rounded-full animate-spin"></span>
+            } @else if (searchQuery()) {
+              <button
+                type="button"
+                (click)="clearSearch()"
+                class="text-slate-400 hover:text-white text-xs px-1"
+                aria-label="Clear search"
+              >
+                ✕
+              </button>
+            }
+          </div>
+
+          @if (searchResults().length > 0) {
+            <div class="absolute left-0 right-0 mt-1 rounded-2xl bg-slate-900/98 backdrop-blur-lg border border-slate-700 shadow-2xl overflow-hidden z-40">
+              @for (loc of searchResults(); track loc.displayName + loc.latitude) {
+                <button
+                  type="button"
+                  (click)="selectSearchResult(loc)"
+                  class="w-full text-left px-3 py-2 hover:bg-slate-800/90 border-b border-slate-800/80 last:border-b-0 flex items-center justify-between gap-2 transition"
+                >
+                  <div class="min-w-0">
+                    <p class="text-xs font-semibold text-white truncate">{{ loc.displayName }}</p>
+                    <p class="text-[10px] text-slate-400 truncate">{{ loc.city }}{{ loc.province ? ', ' + loc.province : '' }}</p>
+                  </div>
+                  <span class="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-800 text-cyan-400 border border-slate-700 flex-shrink-0">
+                    {{ loc.source }}
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+
         <!-- Vehicle Filter Bar -->
         <div class="p-1 sm:p-1.5 rounded-2xl bg-slate-900/90 backdrop-blur-md border border-slate-700/80 shadow-2xl flex items-center justify-between w-full sm:w-auto sm:justify-center gap-1 pointer-events-auto">
           <div class="px-2.5 py-1 text-xs font-semibold text-slate-400 uppercase tracking-wider hidden lg:block">
@@ -170,6 +216,43 @@ import { RouterLink } from '@angular/router';
             </button>
           }
         </div>
+
+        <!-- Trending Now Live Hotspots Strip -->
+        @if (trendingHotspots().length > 0) {
+          <div class="w-full px-1 pointer-events-auto">
+            <div class="rounded-2xl bg-slate-900/92 backdrop-blur-md border border-orange-500/40 shadow-xl px-2.5 py-1.5">
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <div class="flex items-center gap-1.5 text-[11px] font-bold text-orange-400">
+                  <span class="w-2 h-2 rounded-full bg-orange-500 animate-ping"></span>
+                  <span>🔥 Trending Now ({{ trendingHotspots().length }})</span>
+                </div>
+                <button
+                  (click)="showTrendingPanel.set(!showTrendingPanel())"
+                  class="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-800/80 transition"
+                >
+                  {{ showTrendingPanel() ? 'Hide' : 'Show' }}
+                </button>
+              </div>
+              @if (showTrendingPanel()) {
+                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  @for (hotspot of trendingHotspots(); track hotspot.id) {
+                    <button
+                      (click)="focusOnTrendingHotspot(hotspot)"
+                      class="whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] bg-orange-500/10 hover:bg-orange-500/25 border border-orange-500/30 text-slate-100 transition active:scale-95"
+                    >
+                      <span>{{ getHazardEmoji(hotspot.hazardType) }}</span>
+                      <span class="font-semibold max-w-[140px] truncate">{{ hotspot.extractedLocationName }}</span>
+                      <span class="text-[10px] text-slate-400">· {{ hotspot.city }}</span>
+                      <span class="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-orange-500/25 text-orange-300">
+                        {{ hotspot.corroborationCount ?? 1 }}x
+                      </span>
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        }
       </div>
 
       <!-- Live Map Container -->
@@ -313,9 +396,15 @@ export class LiveMapComponent implements OnInit {
   public readonly selectedVehicle = signal<VehicleType>('All');
   public readonly isReportModalOpen = signal<boolean>(false);
   public readonly showMobileLegend = signal<boolean>(false);
+  public readonly showTrendingPanel = signal<boolean>(true);
   public readonly isIngestingNews = signal<boolean>(false);
   public readonly activeReports = signal<FloodReport[]>([]);
+  public readonly trendingHotspots = signal<FloodReport[]>([]);
   public readonly recentBroadcast = signal<FloodReport | null>(null);
+  public readonly searchQuery = signal<string>('');
+  public readonly searchResults = signal<LocationSearchResult[]>([]);
+  public readonly isSearchingLocation = signal<boolean>(false);
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   ngOnInit(): void {
     // Listen for live SignalR flood pushes
@@ -324,11 +413,19 @@ export class LiveMapComponent implements OnInit {
       .subscribe((report) => {
         this.handleLiveReportPushed(report);
       });
+
+    // Listen for real-time Trending Hotspot promotions
+    this.signalrService.trendingAlert$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((report) => {
+        this.upsertTrendingHotspot(report);
+      });
   }
 
   ngAfterViewInit(): void {
     this.initMap();
     this.loadNearbyReports();
+    this.loadTrendingHotspots();
   }
 
   private initMap(): void {
@@ -409,6 +506,20 @@ export class LiveMapComponent implements OnInit {
       });
   }
 
+  public loadTrendingHotspots(): void {
+    this.apiService
+      .getTrendingHotspots(10)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (hotspots) => {
+          this.trendingHotspots.set(hotspots);
+        },
+        error: (err) => {
+          console.error('Failed to fetch trending hotspots:', err);
+        }
+      });
+  }
+
   public setVehicleFilter(vehicle: VehicleType): void {
     this.selectedVehicle.set(vehicle);
     this.renderMarkers();
@@ -422,6 +533,60 @@ export class LiveMapComponent implements OnInit {
     this.loadNearbyReports();
   }
 
+  public onSearchInput(event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    this.searchQuery.set(value);
+
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+    }
+
+    const trimmed = value.trim();
+    if (trimmed.length < 2) {
+      this.searchResults.set([]);
+      this.isSearchingLocation.set(false);
+      return;
+    }
+
+    this.isSearchingLocation.set(true);
+    this.searchTimer = setTimeout(() => {
+      this.apiService
+        .searchLocations(trimmed, 5)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (results) => {
+            this.searchResults.set(results);
+            this.isSearchingLocation.set(false);
+          },
+          error: () => {
+            this.searchResults.set([]);
+            this.isSearchingLocation.set(false);
+          }
+        });
+    }, 250);
+  }
+
+  public selectSearchResult(loc: LocationSearchResult): void {
+    this.searchQuery.set(loc.displayName);
+    this.searchResults.set([]);
+    this.geoService.selectPreset({
+      name: loc.displayName,
+      lat: loc.latitude,
+      lng: loc.longitude,
+      district: loc.province ?? loc.city
+    });
+    if (this.map) {
+      this.map.flyTo([loc.latitude, loc.longitude], 14, { duration: 1.2 });
+    }
+    this.loadNearbyReports();
+  }
+
+  public clearSearch(): void {
+    this.searchQuery.set('');
+    this.searchResults.set([]);
+    this.isSearchingLocation.set(false);
+  }
+
   public triggerNewsIngest(): void {
     if (this.isIngestingNews()) return;
     this.isIngestingNews.set(true);
@@ -432,6 +597,7 @@ export class LiveMapComponent implements OnInit {
         next: (result) => {
           this.isIngestingNews.set(false);
           this.loadNearbyReports();
+          this.loadTrendingHotspots();
           console.log(`News Ingestion finished: ${result.newReportsCreated} new reports created, ${result.duplicatesMerged} corroborated.`);
         },
         error: (err) => {
@@ -442,15 +608,46 @@ export class LiveMapComponent implements OnInit {
   }
 
   public isOfficial(report: FloodReport | null): boolean {
-    if (!report?.reporterAlias) return false;
+    if (!report) return false;
+    if (report.sourceTier === 'OfficialAgency' || report.sourceTier === 'AccreditedNews') {
+      return true;
+    }
+    if (!report.reporterAlias) return false;
     const a = report.reporterAlias;
-    return a.includes('MMDA') || a.includes('Official') || a.includes('PAGASA') || a.includes('News') || a.includes('Bulletin') || a.includes('Disaster');
+    return a.includes('MMDA') || a.includes('Official') || a.includes('PAGASA') || a.includes('PHIVOLCS') || a.includes('BFP') || a.includes('News') || a.includes('Bulletin') || a.includes('Disaster');
+  }
+
+  public getHazardEmoji(hazardType?: string): string {
+    switch (hazardType) {
+      case 'Fire': return '🔥';
+      case 'Landslide': return '⛰️';
+      case 'Earthquake': return '🌋';
+      case 'Roadblock': return '🚧';
+      default: return '🌊';
+    }
   }
 
   public focusOnReport(report: FloodReport): void {
     if (this.map) {
       this.map.flyTo([report.latitude, report.longitude], 16, { duration: 1 });
     }
+  }
+
+  public focusOnTrendingHotspot(hotspot: FloodReport): void {
+    const current = this.activeReports();
+    if (!current.some((r) => r.id === hotspot.id)) {
+      this.activeReports.set([hotspot, ...current]);
+      this.renderMarkers();
+    }
+    this.focusOnReport(hotspot);
+  }
+
+  private upsertTrendingHotspot(report: FloodReport): void {
+    if (!report.isTrending) return;
+    const updated = [report, ...this.trendingHotspots().filter((r) => r.id !== report.id)]
+      .sort((a, b) => (b.trendScore ?? 0) - (a.trendScore ?? 0))
+      .slice(0, 10);
+    this.trendingHotspots.set(updated);
   }
 
   private handleLiveReportPushed(report: FloodReport): void {
@@ -460,6 +657,10 @@ export class LiveMapComponent implements OnInit {
     // Prepend to active reports list
     const current = this.activeReports();
     this.activeReports.set([report, ...current.filter((r) => r.id !== report.id)]);
+
+    if (report.isTrending) {
+      this.upsertTrendingHotspot(report);
+    }
 
     // Re-render map pins
     this.renderMarkers();

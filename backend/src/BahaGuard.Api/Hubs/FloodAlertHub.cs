@@ -7,6 +7,7 @@ public interface IFloodAlertClient
 {
     Task ReceiveNewFloodReport(FloodReportResponseDto report);
     Task ReceiveReportStatusUpdate(Guid reportId, string status);
+    Task ReceiveTrendingAlert(FloodReportResponseDto report);
 }
 
 public class FloodAlertHub : Hub<IFloodAlertClient>

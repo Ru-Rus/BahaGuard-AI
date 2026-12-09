@@ -225,6 +225,22 @@ public class ReportsController(
     }
 
     /// <summary>
+    /// Retrieve top active trending hazard hotspots ranked by corroboration velocity, credibility, and severity.
+    /// </summary>
+    [HttpGet("trending")]
+    [HttpGet("/api/incidents/trending")]
+    [ProducesResponseType(typeof(IReadOnlyList<FloodReportResponseDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetTrending(
+        [FromQuery] int limit = 10,
+        [FromQuery] string? hazardType = null,
+        [FromQuery] string? city = null,
+        CancellationToken cancellationToken = default)
+    {
+        var hotspots = await floodReportService.GetTrendingHotspotsAsync(limit, hazardType, city, cancellationToken);
+        return Ok(hotspots);
+    }
+
+    /// <summary>
     /// Retrieve a specific flood report by its unique ID.
     /// </summary>
     [HttpGet("{id:guid}")]
@@ -246,7 +262,7 @@ public class ReportsController(
 
     /// <summary>
     /// Crowdsourced upvote or subsidence report to extend validity or mark receding.
-    /// Broadcasts real-time status update to connected map clients.
+    /// Broadcasts real-time status update (and trending alert if promoted) to connected map clients.
     /// </summary>
     [HttpPost("{id:guid}/confirm")]
     [ProducesResponseType(typeof(ConfirmReportResponseDto), StatusCodes.Status200OK)]
@@ -262,6 +278,16 @@ public class ReportsController(
 
             // Broadcast status change to all connected SignalR clients
             await hubContext.Clients.All.ReceiveReportStatusUpdate(result.ReportId, result.Status);
+
+            // If confirmation promoted or reinforced a trending hotspot, push live trending alert
+            if (request.StillFlooded)
+            {
+                var updated = await floodReportService.GetByIdAsync(id, cancellationToken);
+                if (updated is { IsTrending: true })
+                {
+                    await hubContext.Clients.All.ReceiveTrendingAlert(updated);
+                }
+            }
 
             return Ok(result);
         }

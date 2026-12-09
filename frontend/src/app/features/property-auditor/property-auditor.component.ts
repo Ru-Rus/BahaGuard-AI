@@ -54,10 +54,10 @@ import { FloodApiService } from '../../core/services/flood-api.service';
             <span>Spatial Tenant & Dorm Due Diligence</span>
           </div>
           <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Property Flood-Risk Auditor
+            Multi-Hazard Property &amp; Area Risk Auditor
           </h1>
           <p class="text-xs sm:text-sm text-slate-400">
-            Audit any apartment, condo, student dorm, or property in Metro Manila against spatial flood records before signing a lease.
+            Audit any address, condo, student dorm, or city across the Philippines against Flood, Fire, Landslide, Earthquake, and Roadblock records.
           </p>
         </div>
 
@@ -69,7 +69,7 @@ import { FloodApiService } from '../../core/services/flood-api.service';
               <input
                 type="text"
                 formControlName="address"
-                placeholder="Enter address or landmark (e.g. 839 Lacson Ave, Sampaloc, Manila)"
+                placeholder="Enter any PH address or city (e.g. España Manila, Kennon Rd Baguio, Cebu City, Davao)"
                 class="w-full pl-10 pr-4 py-3 rounded-2xl bg-slate-950 border border-slate-700 focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 text-slate-100 placeholder-slate-500 text-sm sm:text-xs outline-none transition"
               />
             </div>
@@ -121,7 +121,7 @@ import { FloodApiService } from '../../core/services/flood-api.service';
                     [class]="res.riskScore >= 7 ? 'text-rose-400' : res.riskScore >= 4 ? 'text-amber-400' : 'text-emerald-400'">
                     {{ res.riskScore }}<span class="text-xs text-slate-500 font-normal">/10</span>
                   </div>
-                  <span class="text-[10px] text-slate-400 uppercase font-semibold">Flood Risk Score</span>
+                  <span class="text-[10px] text-slate-400 uppercase font-semibold">Overall Risk Score</span>
                 </div>
                 <span
                   [class]="res.riskLevel === 'Extreme' || res.riskLevel === 'High'
@@ -138,6 +138,37 @@ import { FloodApiService } from '../../core/services/flood-api.service';
                 </span>
               </div>
             </div>
+
+            <!-- Multi-Hazard Risk Breakdown -->
+            @if (res.hazardBreakdown; as hb) {
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div class="p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800/80 text-center">
+                  <div class="text-sm">🌊 <span class="text-[10px] font-bold uppercase text-cyan-300">Flood</span></div>
+                  <div class="text-base font-black text-white mt-0.5">{{ hb.flood.riskScore }}/10</div>
+                  <div class="text-[10px] text-slate-400">{{ hb.flood.incidentsCount }} events</div>
+                </div>
+                <div class="p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800/80 text-center">
+                  <div class="text-sm">🔥 <span class="text-[10px] font-bold uppercase text-orange-300">Fire</span></div>
+                  <div class="text-base font-black text-white mt-0.5">{{ hb.fire.riskScore }}/10</div>
+                  <div class="text-[10px] text-slate-400">{{ hb.fire.incidentsCount }} events</div>
+                </div>
+                <div class="p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800/80 text-center">
+                  <div class="text-sm">⛰️ <span class="text-[10px] font-bold uppercase text-amber-300">Landslide</span></div>
+                  <div class="text-base font-black text-white mt-0.5">{{ hb.landslide.riskScore }}/10</div>
+                  <div class="text-[10px] text-slate-400">{{ hb.landslide.incidentsCount }} events</div>
+                </div>
+                <div class="p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800/80 text-center">
+                  <div class="text-sm">🌋 <span class="text-[10px] font-bold uppercase text-rose-300">Quake</span></div>
+                  <div class="text-base font-black text-white mt-0.5">{{ hb.earthquake.riskScore }}/10</div>
+                  <div class="text-[10px] text-slate-400">{{ hb.earthquake.incidentsCount }} events</div>
+                </div>
+                <div class="p-2.5 rounded-2xl bg-slate-950/70 border border-slate-800/80 text-center col-span-2 sm:col-span-1">
+                  <div class="text-sm">🚧 <span class="text-[10px] font-bold uppercase text-slate-300">Roadblock</span></div>
+                  <div class="text-base font-black text-white mt-0.5">{{ hb.roadblock.riskScore }}/10</div>
+                  <div class="text-[10px] text-slate-400">{{ hb.roadblock.incidentsCount }} events</div>
+                </div>
+              </div>
+            }
 
             <!-- Spatial Metrics Grid -->
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
