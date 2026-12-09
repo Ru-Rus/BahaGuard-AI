@@ -170,6 +170,43 @@ import { RouterLink } from '@angular/router';
             </button>
           }
         </div>
+
+        <!-- Trending Now Live Hotspots Strip -->
+        @if (trendingHotspots().length > 0) {
+          <div class="w-full px-1 pointer-events-auto">
+            <div class="rounded-2xl bg-slate-900/92 backdrop-blur-md border border-orange-500/40 shadow-xl px-2.5 py-1.5">
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <div class="flex items-center gap-1.5 text-[11px] font-bold text-orange-400">
+                  <span class="w-2 h-2 rounded-full bg-orange-500 animate-ping"></span>
+                  <span>🔥 Trending Now ({{ trendingHotspots().length }})</span>
+                </div>
+                <button
+                  (click)="showTrendingPanel.set(!showTrendingPanel())"
+                  class="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-800/80 transition"
+                >
+                  {{ showTrendingPanel() ? 'Hide' : 'Show' }}
+                </button>
+              </div>
+              @if (showTrendingPanel()) {
+                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  @for (hotspot of trendingHotspots(); track hotspot.id) {
+                    <button
+                      (click)="focusOnTrendingHotspot(hotspot)"
+                      class="whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] bg-orange-500/10 hover:bg-orange-500/25 border border-orange-500/30 text-slate-100 transition active:scale-95"
+                    >
+                      <span>{{ getHazardEmoji(hotspot.hazardType) }}</span>
+                      <span class="font-semibold max-w-[140px] truncate">{{ hotspot.extractedLocationName }}</span>
+                      <span class="text-[10px] text-slate-400">· {{ hotspot.city }}</span>
+                      <span class="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-orange-500/25 text-orange-300">
+                        {{ hotspot.corroborationCount ?? 1 }}x
+                      </span>
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+        }
       </div>
 
       <!-- Live Map Container -->
@@ -313,8 +350,10 @@ export class LiveMapComponent implements OnInit {
   public readonly selectedVehicle = signal<VehicleType>('All');
   public readonly isReportModalOpen = signal<boolean>(false);
   public readonly showMobileLegend = signal<boolean>(false);
+  public readonly showTrendingPanel = signal<boolean>(true);
   public readonly isIngestingNews = signal<boolean>(false);
   public readonly activeReports = signal<FloodReport[]>([]);
+  public readonly trendingHotspots = signal<FloodReport[]>([]);
   public readonly recentBroadcast = signal<FloodReport | null>(null);
 
   ngOnInit(): void {
@@ -324,11 +363,19 @@ export class LiveMapComponent implements OnInit {
       .subscribe((report) => {
         this.handleLiveReportPushed(report);
       });
+
+    // Listen for real-time Trending Hotspot promotions
+    this.signalrService.trendingAlert$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((report) => {
+        this.upsertTrendingHotspot(report);
+      });
   }
 
   ngAfterViewInit(): void {
     this.initMap();
     this.loadNearbyReports();
+    this.loadTrendingHotspots();
   }
 
   private initMap(): void {
@@ -409,6 +456,20 @@ export class LiveMapComponent implements OnInit {
       });
   }
 
+  public loadTrendingHotspots(): void {
+    this.apiService
+      .getTrendingHotspots(10)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (hotspots) => {
+          this.trendingHotspots.set(hotspots);
+        },
+        error: (err) => {
+          console.error('Failed to fetch trending hotspots:', err);
+        }
+      });
+  }
+
   public setVehicleFilter(vehicle: VehicleType): void {
     this.selectedVehicle.set(vehicle);
     this.renderMarkers();
@@ -432,6 +493,7 @@ export class LiveMapComponent implements OnInit {
         next: (result) => {
           this.isIngestingNews.set(false);
           this.loadNearbyReports();
+          this.loadTrendingHotspots();
           console.log(`News Ingestion finished: ${result.newReportsCreated} new reports created, ${result.duplicatesMerged} corroborated.`);
         },
         error: (err) => {
@@ -442,15 +504,46 @@ export class LiveMapComponent implements OnInit {
   }
 
   public isOfficial(report: FloodReport | null): boolean {
-    if (!report?.reporterAlias) return false;
+    if (!report) return false;
+    if (report.sourceTier === 'OfficialAgency' || report.sourceTier === 'AccreditedNews') {
+      return true;
+    }
+    if (!report.reporterAlias) return false;
     const a = report.reporterAlias;
-    return a.includes('MMDA') || a.includes('Official') || a.includes('PAGASA') || a.includes('News') || a.includes('Bulletin') || a.includes('Disaster');
+    return a.includes('MMDA') || a.includes('Official') || a.includes('PAGASA') || a.includes('PHIVOLCS') || a.includes('BFP') || a.includes('News') || a.includes('Bulletin') || a.includes('Disaster');
+  }
+
+  public getHazardEmoji(hazardType?: string): string {
+    switch (hazardType) {
+      case 'Fire': return '🔥';
+      case 'Landslide': return '⛰️';
+      case 'Earthquake': return '🌋';
+      case 'Roadblock': return '🚧';
+      default: return '🌊';
+    }
   }
 
   public focusOnReport(report: FloodReport): void {
     if (this.map) {
       this.map.flyTo([report.latitude, report.longitude], 16, { duration: 1 });
     }
+  }
+
+  public focusOnTrendingHotspot(hotspot: FloodReport): void {
+    const current = this.activeReports();
+    if (!current.some((r) => r.id === hotspot.id)) {
+      this.activeReports.set([hotspot, ...current]);
+      this.renderMarkers();
+    }
+    this.focusOnReport(hotspot);
+  }
+
+  private upsertTrendingHotspot(report: FloodReport): void {
+    if (!report.isTrending) return;
+    const updated = [report, ...this.trendingHotspots().filter((r) => r.id !== report.id)]
+      .sort((a, b) => (b.trendScore ?? 0) - (a.trendScore ?? 0))
+      .slice(0, 10);
+    this.trendingHotspots.set(updated);
   }
 
   private handleLiveReportPushed(report: FloodReport): void {
@@ -460,6 +553,10 @@ export class LiveMapComponent implements OnInit {
     // Prepend to active reports list
     const current = this.activeReports();
     this.activeReports.set([report, ...current.filter((r) => r.id !== report.id)]);
+
+    if (report.isTrending) {
+      this.upsertTrendingHotspot(report);
+    }
 
     // Re-render map pins
     this.renderMarkers();

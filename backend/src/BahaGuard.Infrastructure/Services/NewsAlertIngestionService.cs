@@ -409,11 +409,18 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
                 }
             }
 
+            // Recompute trending score & spike status after corroboration
+            BahaGuard.Application.Services.TrendingScoreCalculator.Apply(existingReport, now);
+
             var mergedDto = MapToDto(existingReport, matched.DistanceMeters);
 
             if (_alertNotifier != null)
             {
                 await _alertNotifier.BroadcastNewReportAsync(mergedDto, cancellationToken);
+                if (existingReport.IsTrending)
+                {
+                    await _alertNotifier.BroadcastTrendingAlertAsync(mergedDto, cancellationToken);
+                }
             }
 
             return (mergedDto, true);
@@ -447,12 +454,18 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
             sourceUrl: incident.SourceUrl
         );
 
+        BahaGuard.Application.Services.TrendingScoreCalculator.Apply(newReport, now);
+
         _dbContext.FloodReports.Add(newReport);
         var createdDto = MapToDto(newReport, 0);
 
         if (_alertNotifier != null)
         {
             await _alertNotifier.BroadcastNewReportAsync(createdDto, cancellationToken);
+            if (newReport.IsTrending)
+            {
+                await _alertNotifier.BroadcastTrendingAlertAsync(createdDto, cancellationToken);
+            }
         }
 
         return (createdDto, false);

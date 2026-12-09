@@ -107,4 +107,15 @@ export class FloodApiService {
   getTrustedSources(): Observable<TrustedSource[]> {
     return this.http.get<TrustedSource[]>(`${this.baseUrl}/newsalerts/sources`);
   }
+
+  getTrendingHotspots(limit: number = 10, hazardType?: string, city?: string): Observable<FloodReport[]> {
+    let params = new HttpParams().set('limit', limit.toString());
+    if (hazardType && hazardType !== 'All') {
+      params = params.set('hazardType', hazardType);
+    }
+    if (city) {
+      params = params.set('city', city);
+    }
+    return this.http.get<FloodReport[]>(`${this.baseUrl}/reports/trending`, { params });
+  }
 }

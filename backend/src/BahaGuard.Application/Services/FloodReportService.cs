@@ -73,6 +73,8 @@ public class FloodReportService(
             sourceName: string.IsNullOrWhiteSpace(dto.ReporterAlias) ? "Citizen Report" : dto.ReporterAlias.Trim()
         );
 
+        TrendingScoreCalculator.Apply(report);
+
         dbContext.FloodReports.Add(report);
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -180,19 +182,22 @@ public class FloodReportService(
             {
                 report.Status = "Active";
             }
+            TrendingScoreCalculator.Apply(report, now);
             message = $"{report.HazardType} incident still active. Validity extended until {report.ExpiresAt:HH:mm} UTC.";
         }
         else
         {
-            // Mark as receding/clearing and shorten lifespan
+            // Mark as receding/clearing and cool down trending state
             report.Status = "Receding";
             report.ExpiresAt = now.AddMinutes(20);
+            report.IsTrending = false;
+            report.TrendScore = 0m;
             message = $"{report.HazardType} subsidence/clearing confirmed. Status updated to Receding.";
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        logger.LogInformation("Report {ReportId} confirmed (StillFlooded={StillFlooded}). New status={Status}, corroborations={Corroborations}, expires={ExpiresAt}",
-            id, request.StillFlooded, report.Status, report.CorroborationCount, report.ExpiresAt);
+        logger.LogInformation("Report {ReportId} confirmed (StillFlooded={StillFlooded}). New status={Status}, corroborations={Corroborations}, trending={IsTrending}, expires={ExpiresAt}",
+            id, request.StillFlooded, report.Status, report.CorroborationCount, report.IsTrending, report.ExpiresAt);
 
         return new ConfirmReportResponseDto(
             ReportId: report.Id,
@@ -200,6 +205,42 @@ public class FloodReportService(
             ExpiresAt: report.ExpiresAt,
             Message: message
         );
+    }
+
+    public async Task<IReadOnlyList<FloodReportResponseDto>> GetTrendingHotspotsAsync(
+        int limit = 10,
+        string? hazardType = null,
+        string? city = null,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var effectiveLimit = Math.Clamp(limit, 1, 50);
+
+        var query = dbContext.FloodReports
+            .AsNoTracking()
+            .Where(r => r.Status == "Active" && r.ExpiresAt > now && r.IsTrending);
+
+        if (!string.IsNullOrWhiteSpace(hazardType) &&
+            !hazardType.Equals("All", StringComparison.OrdinalIgnoreCase))
+        {
+            var normalizedHazard = FloodReport.NormalizeHazardType(hazardType);
+            query = query.Where(r => r.HazardType == normalizedHazard);
+        }
+
+        if (!string.IsNullOrWhiteSpace(city))
+        {
+            var cityFilter = city.Trim().ToLowerInvariant();
+            query = query.Where(r => r.City.ToLower().Contains(cityFilter));
+        }
+
+        var trendingReports = await query
+            .OrderByDescending(r => r.TrendScore)
+            .ThenByDescending(r => r.CorroborationCount)
+            .ThenByDescending(r => r.LastCorroboratedAt ?? r.CreatedAt)
+            .Take(effectiveLimit)
+            .ToListAsync(cancellationToken);
+
+        return trendingReports.Select(r => MapToDto(r, distanceMeters: null)).ToList();
     }
 
     private static FloodReportResponseDto MapToDto(FloodReport report, double? distanceMeters)

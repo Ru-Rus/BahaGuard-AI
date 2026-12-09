@@ -13,6 +13,7 @@ export class SignalRService {
   public readonly isConnected = signal<boolean>(false);
   public readonly latestReport = signal<FloodReport | null>(null);
   public readonly newReport$ = new Subject<FloodReport>();
+  public readonly trendingAlert$ = new Subject<FloodReport>();
 
   constructor() {
     this.initConnection();
@@ -39,6 +40,11 @@ export class SignalRService {
       console.log('SignalR: Received live flood report:', report);
       this.latestReport.set(report);
       this.newReport$.next(report);
+    });
+
+    this.hubConnection.on('ReceiveTrendingAlert', (report: FloodReport) => {
+      console.log('SignalR: Received trending hotspot alert:', report);
+      this.trendingAlert$.next(report);
     });
 
     this.hubConnection.on('ReceiveReportStatusUpdate', (reportId: string, status: string) => {
