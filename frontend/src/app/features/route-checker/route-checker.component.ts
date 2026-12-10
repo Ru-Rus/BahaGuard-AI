@@ -11,7 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import * as L from 'leaflet';
-import { LocationSearchResult, RouteCheckResponse } from '../../core/models/flood-report.model';
+import { LocationSearchResult, RouteCheckResponse, RouteCoordinate } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
 import { GeolocationService } from '../../core/services/geolocation.service';
 
@@ -359,13 +359,21 @@ export class RouteCheckerComponent implements AfterViewInit {
     }
   }
 
-  public runRouteCheck(): void {
+  public readonly routingMode = signal<'OSRM Road Route' | 'Direct Corridor'>('OSRM Road Route');
+
+  public async runRouteCheck(): Promise<void> {
     const start = this.startPoint();
     const end = this.endPoint();
     if (!start || !end) return;
 
     this.isChecking.set(true);
     this.errorMessage.set(null);
+
+    const roadLatLngs = await this.fetchOsrmRoadGeometry(start, end);
+    const waypoints: RouteCoordinate[] = this.downsampleWaypoints(roadLatLngs, 60).map(([lat, lng]) => ({
+      latitude: lat,
+      longitude: lng
+    }));
 
     this.apiService
       .checkRoute({
@@ -374,14 +382,15 @@ export class RouteCheckerComponent implements AfterViewInit {
         endLatitude: end.lat,
         endLongitude: end.lng,
         vehicleType: this.vehicleType(),
-        bufferMeters: this.bufferMeters()
+        bufferMeters: this.bufferMeters(),
+        waypoints
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
           this.result.set(res);
           this.isChecking.set(false);
-          this.renderRouteOnMap(start, end, res);
+          this.renderRouteOnMap(start, end, roadLatLngs, res);
         },
         error: () => {
           this.errorMessage.set('Could not check corridor right now. Please try again.');
@@ -390,19 +399,67 @@ export class RouteCheckerComponent implements AfterViewInit {
       });
   }
 
-  private renderRouteOnMap(start: RoutePoint, end: RoutePoint, res: RouteCheckResponse): void {
+  private async fetchOsrmRoadGeometry(start: RoutePoint, end: RoutePoint): Promise<[number, number][]> {
+    const fallback: [number, number][] = [
+      [start.lat, start.lng],
+      [end.lat, end.lng]
+    ];
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const url = `https://router.project-osrm.org/route/v1/driving/${start.lng},${start.lat};${end.lng},${end.lat}?overview=full&geometries=geojson`;
+      const response = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeout);
+
+      if (!response.ok) {
+        this.routingMode.set('Direct Corridor');
+        return fallback;
+      }
+
+      const data = await response.json();
+      const coords: [number, number][] | undefined = data?.routes?.[0]?.geometry?.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) {
+        this.routingMode.set('Direct Corridor');
+        return fallback;
+      }
+
+      this.routingMode.set('OSRM Road Route');
+      // GeoJSON uses [lng, lat]; Leaflet uses [lat, lng]
+      return coords.map(([lng, lat]) => [lat, lng]);
+    } catch {
+      this.routingMode.set('Direct Corridor');
+      return fallback;
+    }
+  }
+
+  private downsampleWaypoints(points: [number, number][], maxPoints: number): [number, number][] {
+    if (points.length <= maxPoints) return points;
+    const step = (points.length - 1) / (maxPoints - 1);
+    const sampled: [number, number][] = [];
+    for (let i = 0; i < maxPoints; i++) {
+      sampled.push(points[Math.round(i * step)]);
+    }
+    return sampled;
+  }
+
+  private renderRouteOnMap(
+    start: RoutePoint,
+    end: RoutePoint,
+    roadLatLngs: [number, number][],
+    res: RouteCheckResponse
+  ): void {
     if (!this.map || !this.overlayLayer) return;
     this.overlayLayer.clearLayers();
 
     const lineColor = res.riskLevel === 'Avoid' ? '#f43f5e' : res.riskLevel === 'Caution' ? '#f59e0b' : '#10b981';
 
-    const polyline = L.polyline(
-      [
-        [start.lat, start.lng],
-        [end.lat, end.lng]
-      ],
-      { color: lineColor, weight: 5, opacity: 0.9, dashArray: res.riskLevel === 'Avoid' ? '8,8' : undefined }
-    ).addTo(this.overlayLayer);
+    const polyline = L.polyline(roadLatLngs, {
+      color: lineColor,
+      weight: 5,
+      opacity: 0.9,
+      dashArray: res.riskLevel === 'Avoid' ? '8,8' : undefined
+    }).addTo(this.overlayLayer);
 
     L.circleMarker([start.lat, start.lng], {
       radius: 8,
@@ -410,7 +467,7 @@ export class RouteCheckerComponent implements AfterViewInit {
       fillColor: '#06b6d4',
       fillOpacity: 1
     })
-      .bindPopup(`<b>Start:</b> ${start.label}`)
+      .bindPopup(`<b>Start:</b> ${start.label}<br/><small>${this.routingMode()}</small>`)
       .addTo(this.overlayLayer);
 
     L.circleMarker([end.lat, end.lng], {

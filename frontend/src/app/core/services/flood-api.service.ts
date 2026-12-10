@@ -6,6 +6,7 @@ import {
   ConfirmReportRequest,
   ConfirmReportResponse,
   CreateReportRequest,
+  EvacuationCenter,
   FloodReport,
   IncidentSummary,
   LocationSearchResult,
@@ -162,5 +163,26 @@ export class FloodApiService {
   dismissReportAdmin(id: string, adminKey: string): Observable<ConfirmReportResponse> {
     const headers = new HttpHeaders({ 'X-Admin-Key': adminKey });
     return this.http.post<ConfirmReportResponse>(`${this.baseUrl}/reports/${id}/dismiss`, {}, { headers });
+  }
+
+  getNearbyEvacuationCenters(
+    lat: number,
+    lng: number,
+    radiusMeters: number = 25000,
+    onlyHazardFree: boolean = false
+  ): Observable<EvacuationCenter[]> {
+    const params = new HttpParams()
+      .set('lat', lat.toString())
+      .set('lng', lng.toString())
+      .set('radiusMeters', radiusMeters.toString())
+      .set('onlyHazardFree', String(onlyHazardFree));
+    return this.http.get<EvacuationCenter[]>(`${this.baseUrl}/evacuation-centers/nearby`, { params });
+  }
+
+  getNearestSafeEvacuationCenter(lat: number, lng: number): Observable<EvacuationCenter> {
+    const params = new HttpParams()
+      .set('lat', lat.toString())
+      .set('lng', lng.toString());
+    return this.http.get<EvacuationCenter>(`${this.baseUrl}/evacuation-centers/nearest-safe`, { params });
   }
 }

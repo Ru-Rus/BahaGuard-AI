@@ -11,7 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import * as L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
-import { FloodReport, HazardType, IncidentSummary, LocationSearchResult, SourceTier, TrustedSource, VehicleType, WatchedPlace } from '../../core/models/flood-report.model';
+import { EvacuationCenter, FloodReport, HazardType, IncidentSummary, LocationSearchResult, SourceTier, TrustedSource, VehicleType, WatchedPlace } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
 import { GeolocationService, LandmarkPreset } from '../../core/services/geolocation.service';
 import { SignalRService } from '../../core/services/signalr.service';
@@ -129,6 +129,19 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
           >
             <span>🌧️</span>
             <span class="hidden 2xl:inline">{{ radarEnabled() ? 'Radar On' : 'Radar' }}</span>
+          </button>
+
+          <!-- Evacuation Shelters Layer Toggle -->
+          <button
+            (click)="toggleSheltersLayer()"
+            [title]="sheltersEnabled() ? 'Hide evacuation centers' : 'Show nearby PH evacuation shelters & hazard safety'"
+            [class]="sheltersEnabled()
+              ? 'bg-emerald-500/25 text-emerald-300 border-emerald-400/50'
+              : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border-slate-700/80'"
+            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl font-semibold text-xs border transition shadow-sm active:scale-95"
+          >
+            <span>🏥</span>
+            <span class="hidden 2xl:inline">{{ sheltersEnabled() ? 'Shelters On' : 'Shelters' }}</span>
           </button>
 
           <!-- Map Style Switcher -->
@@ -766,6 +779,13 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
                   + Pin This Area
                 </button>
               </div>
+              <button
+                type="button"
+                (click)="findNearestSafeShelter()"
+                class="w-full py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold text-xs transition"
+              >
+                🏥 Find Nearest Hazard-Free Evacuation Shelter
+              </button>
             </div>
 
             <!-- Saved Places List -->
@@ -832,6 +852,7 @@ export class LiveMapComponent implements OnInit {
   private map: L.Map | null = null;
   private baseTileLayer: L.TileLayer | null = null;
   private radarTileLayer: L.TileLayer | null = null;
+  private sheltersLayer: L.LayerGroup | null = null;
   private markersLayer: MarkerClusterGroup | null = null;
 
   public readonly selectedVehicle = signal<VehicleType>('All');
@@ -844,6 +865,7 @@ export class LiveMapComponent implements OnInit {
   public readonly newPlaceLabel = signal<string>('');
   public readonly newPlaceRadius = signal<number>(3000);
   public readonly radarEnabled = signal<boolean>(false);
+  public readonly sheltersEnabled = signal<boolean>(false);
   public readonly mapStyle = signal<'Street' | 'Dark' | 'Terrain'>('Street');
   public readonly isOffline = signal<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
   public readonly incidentSummary = signal<IncidentSummary | null>(null);
@@ -1081,6 +1103,89 @@ export class LiveMapComponent implements OnInit {
       this.map.flyTo([place.latitude, place.longitude], 14, { duration: 1.0 });
     }
     this.loadNearbyReports();
+  }
+
+  public toggleSheltersLayer(): void {
+    if (!this.map) return;
+
+    if (this.sheltersEnabled()) {
+      if (this.sheltersLayer) {
+        this.map.removeLayer(this.sheltersLayer);
+        this.sheltersLayer = null;
+      }
+      this.sheltersEnabled.set(false);
+      this.showToast('🏥 Evacuation shelters hidden');
+      return;
+    }
+
+    const center = this.map.getCenter();
+    this.apiService
+      .getNearbyEvacuationCenters(center.lat, center.lng, 50000, false)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (centers) => {
+          this.renderShelterMarkers(centers);
+          this.sheltersEnabled.set(true);
+          this.showToast(`🏥 Showing ${centers.length} evacuation shelter(s)`);
+        },
+        error: () => this.showToast('🏥 Could not load evacuation shelters')
+      });
+  }
+
+  public findNearestSafeShelter(): void {
+    const coords = this.geoService.currentCoords();
+    this.isPlacesDrawerOpen.set(false);
+    this.apiService
+      .getNearestSafeEvacuationCenter(coords.lat, coords.lng)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (shelter) => {
+          this.renderShelterMarkers([shelter]);
+          this.sheltersEnabled.set(true);
+          if (this.map) {
+            this.map.flyTo([shelter.latitude, shelter.longitude], 15, { duration: 1.1 });
+          }
+          const km = (shelter.distanceMeters / 1000).toFixed(1);
+          this.showToast(`🏥 Nearest safe shelter: ${shelter.name} (${km} km)`);
+        },
+        error: () => this.showToast('🏥 Could not locate nearest safe shelter')
+      });
+  }
+
+  private renderShelterMarkers(centers: EvacuationCenter[]): void {
+    if (!this.map) return;
+    if (this.sheltersLayer) {
+      this.map.removeLayer(this.sheltersLayer);
+    }
+
+    const group = L.layerGroup();
+    for (const c of centers) {
+      const icon = L.divIcon({
+        html: `<div class="w-8 h-8 rounded-xl ${c.isHazardFree ? 'bg-emerald-600 border-emerald-200' : 'bg-amber-600 border-amber-200'} border-2 shadow-lg flex items-center justify-center text-sm">🏥</div>`,
+        className: 'shelter-pin',
+        iconSize: [32, 32],
+        iconAnchor: [16, 16]
+      });
+
+      const statusBadge = c.isHazardFree
+        ? '<span style="color:#34d399;font-weight:700;">✅ Hazard-Free Zone</span>'
+        : `<span style="color:#fbbf24;font-weight:700;">⚠️ ${c.nearbyHazardCount} active hazard(s) nearby</span>`;
+
+      const km = (c.distanceMeters / 1000).toFixed(1);
+      L.marker([c.latitude, c.longitude], { icon, title: c.name })
+        .bindPopup(
+          `<div style="min-width:210px;padding:10px;font-size:12px;">
+            <div style="font-weight:800;font-size:13px;margin-bottom:2px;">🏥 ${c.name}</div>
+            <div style="color:#94a3b8;font-size:11px;margin-bottom:6px;">${c.type} · ${c.city} (${km} km)</div>
+            <div style="margin-bottom:4px;">${statusBadge}</div>
+            <div style="color:#cbd5e1;font-size:11px;">Capacity: ~${c.capacity.toLocaleString()} · Tel: ${c.contactNumber}</div>
+          </div>`,
+          { className: 'flood-popup' }
+        )
+        .addTo(group);
+    }
+
+    this.sheltersLayer = group.addTo(this.map);
   }
 
   private addCommuterGpsMarker(lat: number, lng: number): void {

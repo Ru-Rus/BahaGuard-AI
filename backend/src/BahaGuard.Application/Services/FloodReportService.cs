@@ -317,18 +317,37 @@ public class FloodReportService(
             .Where(r => r.Status == "Active" && r.ExpiresAt > now)
             .ToListAsync(cancellationToken);
 
-        var routeDistanceMeters = CalculateHaversineMeters(
-            request.StartLatitude, request.StartLongitude,
-            request.EndLatitude, request.EndLongitude);
+        var polyline = request.Waypoints is { Count: >= 2 }
+            ? request.Waypoints
+            : [
+                new RouteCoordinateDto(request.StartLatitude, request.StartLongitude),
+                new RouteCoordinateDto(request.EndLatitude, request.EndLongitude)
+              ];
+
+        var routeDistanceMeters = 0.0;
+        for (var i = 0; i < polyline.Count - 1; i++)
+        {
+            routeDistanceMeters += CalculateHaversineMeters(
+                polyline[i].Latitude, polyline[i].Longitude,
+                polyline[i + 1].Latitude, polyline[i + 1].Longitude);
+        }
 
         var matches = new List<RouteHazardMatchDto>();
 
         foreach (var report in activeReports)
         {
-            var distanceToSegment = DistancePointToSegmentMeters(
-                report.Coordinates.Y, report.Coordinates.X,
-                request.StartLatitude, request.StartLongitude,
-                request.EndLatitude, request.EndLongitude);
+            var distanceToSegment = double.MaxValue;
+            for (var i = 0; i < polyline.Count - 1; i++)
+            {
+                var d = DistancePointToSegmentMeters(
+                    report.Coordinates.Y, report.Coordinates.X,
+                    polyline[i].Latitude, polyline[i].Longitude,
+                    polyline[i + 1].Latitude, polyline[i + 1].Longitude);
+                if (d < distanceToSegment)
+                {
+                    distanceToSegment = d;
+                }
+            }
 
             if (distanceToSegment > bufferMeters)
             {
