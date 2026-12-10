@@ -7,16 +7,17 @@
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docs.docker.com/compose/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981?style=flat-square)](./LICENSE)
 
-**BahaGuard AI** is a full-stack Philippine flood reporting, real-time alert broadcasting, and property flood-risk auditing platform. It combines crowd-sourced commuter reports, automated RSS news ingestion, and **Google Gemini** AI analysis to surface live flood conditions on an interactive Leaflet map.
+**BahaGuard AI** is a full-stack **nationwide Philippine multi-hazard incident intelligence and property risk auditing platform**. It unifies real-time alerts for **Flood (Baha)**, **Fire (Sunog)**, **Landslide (Pagguho ng Lupa)**, **Earthquake (Lindol / PHIVOLCS)**, and **Roadblocks / Fallen Trees** — powered by **strictly credible official agencies & accredited Philippine news outlets**, **trending-location spike detection**, **Google Gemini 2.5 Flash** AI analysis, and **clearly badged citizen reports** on an interactive Leaflet map.
 
 ---
 
 ## Problem Statement
 
-During heavy monsoon rains and typhoons in Metro Manila and across the Philippines, actionable flood depth and passability information is scattered across news feeds and social media. BahaGuard AI unifies:
-1. **Citizen flood reports** (with photo uploads and community confirmation),
-2. **Automated official/news RSS feed ingestion** with AI-powered incident extraction and 250 m spatial deduplication, and
-3. **Real-time map alerts** pushed directly to connected clients via SignalR.
+During typhoons, Habagat monsoon rains, fires, earthquakes, and landslides across the Philippines, actionable emergency information is fragmented across agency advisories, news feeds, and social media. BahaGuard AI unifies:
+1. **Verified Official & Accredited News Ingestion** with strict publisher domain allowlisting, SHA-256 article deduplication, and hazard-aware 250 m spatial deduplication,
+2. **Trending Place & Spike Detection** that automatically surfaces high-activity hotspots when multiple credible sources or citizen confirmations spike for an area,
+3. **Crowdsourced Multi-Hazard Reports** with magic-byte validated photo uploads, Taglish/English Gemini Vision analysis, and community corroboration (`Still Active` / `Receding`),
+4. **Nationwide Philippine Geocoding & Multi-Hazard Property Risk Auditing** across Metro Manila, Luzon, Visayas, and Mindanao.
 
 ---
 
@@ -24,58 +25,65 @@ During heavy monsoon rains and typhoons in Metro Manila and across the Philippin
 
 ```mermaid
 flowchart LR
-  subgraph Client["Frontend (Angular 22 + Tailwind 4 + Leaflet)"]
-    UI["Interactive Flood Map & Report Form"]
-    SRClient["SignalR Client"]
+  subgraph Client["Frontend (Angular 22 + Tailwind 4 + Leaflet + PWA)"]
+    UI["Multi-Hazard Live Map, Trending Bar & Live Feed Drawer"]
+    Auditor["Multi-Hazard Property Risk Auditor"]
+    SRClient["SignalR Client & Browser Notifications"]
   end
 
   subgraph API["Backend (.NET 10 Clean Architecture)"]
-    Controllers["REST Controllers\n(Reports, NewsAlerts, PropertyAudit)"]
-    RateLimit["IP Rate Limiter\n(10 req/min)"]
+    Controllers["REST Controllers\n(Reports, NewsAlerts, Locations, PropertyAudit)"]
+    Security["Rate Limiters, AdminApiKey\n& Magic-Byte Validator"]
     Hub["SignalR Hub\n(/hubs/flood-alerts)"]
     Worker["Background RSS Ingestion Worker"]
-    Gemini["Gemini Flood Analyzer\n& News Extractor"]
+    Allowlist["TrustedSourceRegistry\n(Official Agencies & Accredited News)"]
+    Gemini["Gemini 2.5 Flash Multi-Hazard\nAnalyzer & Extractor"]
+    Trending["TrendingScoreCalculator"]
+    Geo["PhGeocodingService\n(PH Gazetteer + Nominatim)"]
   end
 
   subgraph External["External & Data"]
-    DB[("SQL Server 2022\n(EF Core 10)")]
-    RSS["Google News PH RSS Feeds"]
+    DB[("SQL Server 2022\n(EF Core 10 + Spatial)")]
+    RSS["Multi-Hazard PH RSS Feeds"]
     AI["Google Gemini API\n(gemini-2.5-flash)"]
+    OSM["OpenStreetMap Nominatim (PH)"]
   end
 
-  UI -->|REST /api/*| RateLimit --> Controllers
+  UI -->|REST /api/*| Security --> Controllers
+  Auditor -->|REST /api/property-audit| Controllers
   SRClient <-->|WebSocket| Hub
   Controllers --> DB
   Controllers --> Gemini --> AI
+  Controllers --> Geo --> OSM
+  Controllers --> Trending
   Controllers --> Hub
-  Worker --> RSS
-  Worker --> Gemini
-  Worker --> DB
+  Worker --> RSS --> Allowlist --> Gemini --> Trending --> DB
   Worker --> Hub
 ```
 
 ### Clean Architecture Layers (`backend/src/`)
-- **`BahaGuard.Domain`** — Core entities (`FloodReport`) and domain enums.
-- **`BahaGuard.Application`** — DTOs, service interfaces, and business logic (`FloodReportService`, `NewsAlertIngestionService`, `PropertyAuditService`).
-- **`BahaGuard.Infrastructure`** — EF Core 10 + SQL Server persistence, Google Gemini AI integration, RSS feed reader, and background ingestion worker.
-- **`BahaGuard.Api`** — ASP.NET Core controllers, SignalR `FloodAlertHub`, OpenAPI/Swagger UI, IP rate limiting (`ReportsPostPolicy`), and security headers.
+- **`BahaGuard.Domain`** — Core entities (`FloodReport`, `IngestedArticle`) and enums (`HazardType`, `SeverityLevel`, `SourceTier`, `DepthCategory`, `ReportStatus`, `VehicleType`).
+- **`BahaGuard.Application`** — DTOs, service interfaces, `FloodReportService`, and `TrendingScoreCalculator`.
+- **`BahaGuard.Infrastructure`** — EF Core 10 + SQL Server spatial persistence, `TrustedSourceRegistry`, `PhGeocodingService`, Google Gemini multi-hazard analyzers (`GeminiFloodAnalyzer`, `NewsFloodExtractor`, `TaglishNormalizer`), RSS feed reader, and background workers.
+- **`BahaGuard.Api`** — ASP.NET Core controllers (`Reports`, `NewsAlerts`, `Locations`, `PropertyAudit`), SignalR `FloodAlertHub`, `AdminApiKeyAttribute`, `ImageUploadValidator`, OpenAPI/Swagger UI, rate limiting (`ReportsPostPolicy`, `NewsIngestPolicy`), and security headers.
 
 ---
 
 ## Key Features
 
-- **Crowd-Sourced Flood Reporting:** Submit flood reports with coordinates and optional photos (`POST /api/reports`), query nearby incidents (`GET /api/reports/nearby`), and confirm active reports (`POST /api/reports/{id}/confirm`).
-- **AI Flood Analysis & News Extraction:** Uses Google Gemini (`gemini-2.5-flash`) to classify flood severity and extract structured flood incidents from Philippine news RSS feeds (with graceful fallback when `GEMINI_API_KEY` is omitted).
-- **Automated RSS Ingestion + Spatial Deduplication:** Background worker polls configured RSS feeds every 10 minutes and merges duplicate incidents within a 250-meter radius.
-- **Real-Time Alerts (SignalR):** Instant push broadcasts to all connected map clients via `/hubs/flood-alerts`.
-- **Property Flood-Risk Audit:** Query historical/nearby flood risk for a given location (`GET /api/property-audit`).
-- **Hardened API Defaults:** Per-IP fixed-window rate limiting (10 submissions/min with RFC 7807 `application/problem+json` responses), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy` headers.
+- **5 Nationwide Philippine Hazard Types:** Track **Flood (Baha)**, **Fire (Sunog)** with BFP alarm levels, **Landslide**, **Earthquake** with PHIVOLCS magnitudes, and **Roadblocks / Fallen Trees** with distinct color-coded Leaflet markers and marker clustering.
+- **Credible & Accredited Sources Only:** `TrustedSourceRegistry` enforces strict domain/publisher allowlisting (including Google News `<source url="...">` verification) across:
+  - **Tier 1 — Official PH Agencies:** DOST-PAGASA, MMDA, DOST-PHIVOLCS, NDRRMC, BFP, MGB, DPWH, DepEd, PIA, PNA, Official Gazette, and `.gov.ph` LGU domains.
+  - **Tier 2 — Accredited PH News:** GMA Integrated News, ABS-CBN News, Philippine Daily Inquirer, Philstar, Rappler, Manila Bulletin, SunStar, The Manila Times, and News5/TV5.
+  - **Tier 3 — Citizen Reports:** Clearly separated via **Trust Badges** (`🏛️ Official Agency`, `📰 Accredited News`, `👥 Citizen Report`).
+- **Trending Place & Spike Detection:** `TrendingScoreCalculator` scores corroboration velocity, source tier, severity, and freshness decay — promoting hotspots to a live **🔥 Trending Now** map bar and pushing real-time SignalR `ReceiveTrendingAlert` notifications.
+- **Interactive Map Popups, Live Feed & Emergency Utility:** Confirm incidents (`Still Active` / `Receding`) right from map popups, copy shareable deep-links (`/?incident=<id>`), browse the **Live Verified Feed & Accredited Sources** drawer, opt into native browser notifications, and dial **PH Emergency Hotlines** (`911`, BFP, NDRRMC, MMDA `136`, Red Cross `143`, PHIVOLCS).
+- **Nationwide Geocoding & Multi-Hazard Property Auditor:** Search any Philippine city, highway, or barangay (`GET /api/locations/search`) and audit any address against 5-hazard historical risk scores (`GET /api/property-audit`).
+- **Production Hardening & PWA:** Constant-time `X-Admin-Api-Key` protection + `NewsIngestPolicy` (5 req/min) on manual ingestion, JPEG/PNG/WEBP magic-byte upload validation, rich `/api/health` telemetry, and an installable PWA `manifest.webmanifest`.
 
 ---
 
 ## Quick Start (Docker Compose)
-
-The fastest way to run SQL Server, the .NET 10 API, and the Angular frontend together:
 
 ```bash
 # 1. Clone the repository
@@ -106,11 +114,13 @@ See [`.env.example`](./.env.example) for the complete template:
 | `MSSQL_SA_PASSWORD` | SQL Server `sa` password (used by Docker Compose) | `YourStrong@Password123!` |
 | `ASPNETCORE_ENVIRONMENT` | ASP.NET Core runtime environment (`Development` enables Swagger UI) | `Development` |
 | `ConnectionStrings__DefaultConnection` | SQL Server connection string | `Server=sqlserver,1433;Database=BahaGuardDb;...` |
-| `GEMINI_API_KEY` | Google Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey) | *(optional; falls back cleanly if unset)* |
+| `GEMINI_API_KEY` | Google Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey) | *(optional; falls back cleanly to local NLP)* |
 | `Gemini__Model` | Gemini model name | `gemini-2.5-flash` |
 | `Gemini__TimeoutSeconds` | HTTP timeout for Gemini requests | `30` |
 | `NewsFeeds__PollIntervalMinutes` | RSS ingestion polling interval | `10` |
 | `NewsFeeds__AutoIngestionEnabled` | Toggle background RSS polling | `true` |
+| `NewsFeeds__EnforceTrustedSourcesOnly` | Reject non-accredited/unverified RSS domains | `true` |
+| `ADMIN_API_KEY` | Optional production API key required via `X-Admin-Api-Key` on manual `/ingest` endpoints | *(unset in Development)* |
 
 ---
 
@@ -118,17 +128,19 @@ See [`.env.example`](./.env.example) for the complete template:
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/reports` | Submit a new flood report (JSON or multipart photo upload; rate-limited) |
-| `GET` | `/api/reports/nearby` | Query flood reports near a latitude/longitude radius |
-| `GET` | `/api/reports/{id}` | Retrieve a specific flood report by ID |
-| `POST` | `/api/reports/{id}/confirm` | Confirm/upvote an active flood report |
-| `POST` | `/api/newsalerts/ingest` | Trigger an on-demand RSS feed ingestion cycle |
-| `POST` | `/api/newsalerts/ingest-text` | Ingest and analyze a direct alert text payload |
-| `GET` | `/api/newsalerts/recent` | List recent official/news flood alerts |
-| `GET` | `/api/property-audit` | Run a flood-risk audit for a property location |
-| `WS` | `/hubs/flood-alerts` | SignalR hub for real-time flood alert broadcasts |
-
-Interactive documentation is available at `/swagger` when running in `Development`.
+| `POST` | `/api/reports` | Submit a multi-hazard report (JSON or multipart with magic-byte validated photo; rate-limited) |
+| `GET` | `/api/reports/nearby` | Query active reports near lat/lng with optional `hazardType`, `sourceTier`, and `vehicleType` filters |
+| `GET` | `/api/reports/trending` | Retrieve top active trending hotspots (alias: `/api/incidents/trending`) |
+| `GET` | `/api/reports/{id}` | Retrieve a specific incident report by ID |
+| `POST` | `/api/reports/{id}/confirm` | Confirm (`Still Active`) or mark (`Receding`) an incident and recalculate trending score |
+| `POST` | `/api/newsalerts/ingest` | Trigger on-demand accredited RSS ingestion (`X-Admin-Api-Key` + `NewsIngestPolicy` rate-limited) |
+| `POST` | `/api/newsalerts/ingest-text` | Ingest a direct official advisory payload (`X-Admin-Api-Key` + `NewsIngestPolicy` rate-limited) |
+| `GET` | `/api/newsalerts/recent` | List recent official/accredited alerts with optional `hazardType` and `sourceTier` filters |
+| `GET` | `/api/newsalerts/sources` | List all accredited Philippine agencies and news outlets in the allowlist |
+| `GET` | `/api/locations/search` | Search nationwide Philippine cities, highways, and barangays |
+| `GET` | `/api/property-audit` | Run a 5-hazard property & area risk audit for any Philippine address |
+| `GET` | `/api/health` | Operational liveness & readiness telemetry (DB, active reports, article cache, Gemini status) |
+| `WS` | `/hubs/flood-alerts` | SignalR hub pushing `ReceiveNewFloodReport`, `ReceiveReportStatusUpdate`, and `ReceiveTrendingAlert` |
 
 ---
 
@@ -142,7 +154,7 @@ dotnet test
 dotnet run --project src/BahaGuard.Api
 ```
 
-The test suite (`backend/tests/BahaGuard.UnitTests`) includes 8 unit and integration test suites covering domain entities, flood report services, Gemini analysis, RSS feed reading, news extraction, ingestion deduplication, property audits, and API endpoints.
+The backend test suite (`backend/tests/BahaGuard.UnitTests`) includes **66 unit and integration tests** covering domain entities, multi-hazard classification, trusted source allowlisting, SHA-256 article deduplication, trending velocity scoring, nationwide PH geocoding, property audits, magic-byte upload validation, constant-time admin API key checks, and API endpoints.
 
 ### Frontend (Angular 22)
 ```bash
