@@ -8,6 +8,7 @@ import {
   CreateReportRequest,
   EvacuationCenter,
   FloodReport,
+  IncidentAnalytics,
   IncidentSummary,
   LocationSearchResult,
   NearbyReportsQuery,
@@ -184,5 +185,20 @@ export class FloodApiService {
       .set('lat', lat.toString())
       .set('lng', lng.toString());
     return this.http.get<EvacuationCenter>(`${this.baseUrl}/evacuation-centers/nearest-safe`, { params });
+  }
+
+  getIncidentAnalytics(days: number = 7): Observable<IncidentAnalytics> {
+    const params = new HttpParams().set('days', days.toString());
+    return this.http.get<IncidentAnalytics>(`${this.baseUrl}/incidents/analytics`, { params });
+  }
+
+  getGeoJsonExportUrl(hazardType?: string): string {
+    const query = hazardType && hazardType !== 'All' ? `?hazardType=${encodeURIComponent(hazardType)}` : '';
+    return `${this.baseUrl}/incidents/export.geojson${query}`;
+  }
+
+  getCsvExportUrl(hazardType?: string): string {
+    const query = hazardType && hazardType !== 'All' ? `?hazardType=${encodeURIComponent(hazardType)}` : '';
+    return `${this.baseUrl}/incidents/export.csv${query}`;
   }
 }

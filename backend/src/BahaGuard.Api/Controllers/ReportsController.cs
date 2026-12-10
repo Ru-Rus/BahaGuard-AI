@@ -390,6 +390,128 @@ public class ReportsController(
                 detail: ex.Message);
         }
     }
+
+    /// <summary>
+    /// Historical and real-time incident analytics across the Philippines (7-day / 30-day trend, top cities, verification ratio).
+    /// </summary>
+    [HttpGet("/api/incidents/analytics")]
+    [ProducesResponseType(typeof(IncidentAnalyticsDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAnalytics(
+        [FromQuery] int days = 7,
+        CancellationToken cancellationToken = default)
+    {
+        var analytics = await floodReportService.GetIncidentAnalyticsAsync(days, cancellationToken);
+        return Ok(analytics);
+    }
+
+    /// <summary>
+    /// Open Data GeoJSON (RFC 7946) feed of active Philippine multi-hazard incidents for LGU DRRMOs, QGIS, and ArcGIS.
+    /// </summary>
+    [HttpGet("/api/incidents/export.geojson")]
+    [Produces("application/geo+json")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ExportGeoJson(
+        [FromQuery] string? hazardType = null,
+        CancellationToken cancellationToken = default)
+    {
+        var reports = await floodReportService.GetExportableActiveReportsAsync(hazardType, cancellationToken);
+
+        var featureCollection = new
+        {
+            type = "FeatureCollection",
+            generatedAtUtc = DateTimeOffset.UtcNow,
+            count = reports.Count,
+            features = reports.Select(r => new
+            {
+                type = "Feature",
+                id = r.Id,
+                geometry = new
+                {
+                    type = "Point",
+                    coordinates = new[] { r.Longitude, r.Latitude }
+                },
+                properties = new
+                {
+                    hazardType = r.HazardType,
+                    severityLevel = r.SeverityLevel,
+                    location = r.ExtractedLocationName,
+                    city = r.City,
+                    barangay = r.Barangay,
+                    description = r.RawDescription,
+                    depthCategory = r.DepthCategory,
+                    estimatedDepthInches = r.EstimatedDepthInches,
+                    fireAlarmLevel = r.FireAlarmLevel,
+                    magnitude = r.Magnitude,
+                    isRoadBlocked = r.IsRoadBlocked,
+                    sourceTier = r.SourceTier,
+                    sourceName = r.SourceName,
+                    sourceUrl = r.SourceUrl,
+                    isTrending = r.IsTrending,
+                    corroborationCount = r.CorroborationCount,
+                    createdAt = r.CreatedAt,
+                    expiresAt = r.ExpiresAt
+                }
+            })
+        };
+
+        return new JsonResult(featureCollection)
+        {
+            ContentType = "application/geo+json"
+        };
+    }
+
+    /// <summary>
+    /// Open Data CSV download of active Philippine multi-hazard incidents for spreadsheets and DRRMO reporting.
+    /// </summary>
+    [HttpGet("/api/incidents/export.csv")]
+    [Produces("text/csv")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ExportCsv(
+        [FromQuery] string? hazardType = null,
+        CancellationToken cancellationToken = default)
+    {
+        var reports = await floodReportService.GetExportableActiveReportsAsync(hazardType, cancellationToken);
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("Id,HazardType,SeverityLevel,City,Location,Latitude,Longitude,SourceTier,SourceName,IsTrending,Corroborations,DepthCategory,FireAlarmLevel,Magnitude,IsRoadBlocked,CreatedAt,ExpiresAt,Description");
+
+        foreach (var r in reports)
+        {
+            sb.AppendLine(string.Join(",",
+                EscapeCsv(r.Id.ToString()),
+                EscapeCsv(r.HazardType),
+                EscapeCsv(r.SeverityLevel),
+                EscapeCsv(r.City),
+                EscapeCsv(r.ExtractedLocationName),
+                r.Latitude.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                r.Longitude.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                EscapeCsv(r.SourceTier),
+                EscapeCsv(r.SourceName),
+                r.IsTrending ? "true" : "false",
+                r.CorroborationCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                EscapeCsv(r.DepthCategory),
+                EscapeCsv(r.FireAlarmLevel),
+                r.Magnitude?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty,
+                r.IsRoadBlocked ? "true" : "false",
+                EscapeCsv(r.CreatedAt.ToString("O")),
+                EscapeCsv(r.ExpiresAt.ToString("O")),
+                EscapeCsv(r.RawDescription)));
+        }
+
+        var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
+        return File(bytes, "text/csv; charset=utf-8", $"bahaguard-incidents-{DateTimeOffset.UtcNow:yyyyMMdd-HHmm}.csv");
+    }
+
+    private static string EscapeCsv(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return string.Empty;
+        var clean = value.Replace("\r", " ").Replace("\n", " ");
+        // Neutralize spreadsheet formula injection
+        if (clean.Length > 0 && (clean[0] is '=' or '+' or '-' or '@'))
+        {
+            clean = "'" + clean;
+        }
+        return $"\"{clean.Replace("\"", "\"\"")}\"";
+    }
 }
 
 public class CreateReportFormRequest

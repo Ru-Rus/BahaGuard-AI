@@ -16,6 +16,7 @@ import { FloodApiService } from '../../core/services/flood-api.service';
 import { GeolocationService, LandmarkPreset } from '../../core/services/geolocation.service';
 import { SignalRService } from '../../core/services/signalr.service';
 import { WatchlistService } from '../../core/services/watchlist.service';
+import { I18nService } from '../../core/services/i18n.service';
 import { DepthIndicatorComponent } from '../../shared/components/depth-indicator.component';
 import { PassabilityBadgeComponent } from '../../shared/components/passability-badge.component';
 import { ReportIncidentComponent } from '../report-incident/report-incident.component';
@@ -33,7 +34,8 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="relative w-full h-[100dvh] overflow-hidden bg-slate-950 font-sans text-slate-100 flex flex-col">
-      <!-- Top Navigation & Live Header -->
+      <!-- Top Navigation & Live Header (hidden in ?embed=1 iframe mode) -->
+      @if (!isEmbedMode()) {
       <header class="absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-3 sm:px-4 py-2.5 sm:py-3 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 shadow-xl">
         <div class="flex items-center gap-2.5 sm:gap-3">
           <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-cyan-600 to-blue-500 flex items-center justify-center shadow-lg shadow-cyan-500/20 flex-shrink-0">
@@ -47,7 +49,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
                 <span class="hidden sm:inline">Philippines</span>
               </span>
             </div>
-            <p class="hidden sm:block text-xs text-slate-400">Live Multi-Hazard &amp; Verified Incident Intelligence</p>
+            <p class="hidden sm:block text-xs text-slate-400">{{ i18n.t('subtitle') }}</p>
           </div>
         </div>
 
@@ -177,6 +179,35 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
             <span class="hidden xl:inline">Route</span>
           </a>
 
+          <!-- Analytics & Open Data Link -->
+          <a
+            routerLink="/analytics"
+            title="Nationwide Incident Analytics & Open Data Exports"
+            class="hidden lg:flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-indigo-300 font-semibold text-xs border border-indigo-500/35 transition shadow-sm active:scale-95"
+          >
+            <span>📊</span>
+            <span class="hidden 2xl:inline">{{ i18n.t('analytics') }}</span>
+          </a>
+
+          <!-- Offline Go-Bag & Preparedness Checklist Button -->
+          <button
+            (click)="isGoBagOpen.set(true)"
+            title="Offline PH Disaster Go-Bag & Readiness Checklist"
+            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-emerald-300 font-semibold text-xs border border-emerald-500/35 transition shadow-sm active:scale-95"
+          >
+            <span>🎒</span>
+            <span class="hidden 2xl:inline">{{ i18n.t('goBag') }}</span>
+          </button>
+
+          <!-- Bilingual EN / FIL Toggle -->
+          <button
+            (click)="i18n.toggle()"
+            title="Switch between English and Filipino"
+            class="px-2 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-bold text-[11px] border border-slate-700/80 transition shadow-sm active:scale-95"
+          >
+            {{ i18n.lang() === 'en' ? 'EN' : 'FIL' }}
+          </button>
+
           <!-- Property Auditor Link -->
           <a
             routerLink="/audit"
@@ -184,7 +215,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
             class="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white font-medium text-xs border border-slate-700/80 transition shadow-sm active:scale-95"
           >
             <span>🏠</span>
-            <span class="hidden lg:inline">Auditor</span>
+            <span class="hidden xl:inline">{{ i18n.t('auditor') }}</span>
           </a>
 
           <!-- Admin & Operations Console Link -->
@@ -202,15 +233,26 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
             class="hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-cyan-500/25 transition active:scale-95"
           >
             <span>📸</span>
-            <span>Report Incident</span>
+            <span>{{ i18n.t('reportIncident') }}</span>
           </button>
         </div>
       </header>
+      } @else {
+        <!-- Compact attribution pill for ?embed=1 iframe mode -->
+        <a
+          href="/"
+          target="_blank"
+          rel="noopener"
+          class="absolute top-3 left-3 z-30 px-3 py-1.5 rounded-full bg-slate-900/90 border border-cyan-500/40 text-xs font-bold text-cyan-300 shadow-lg"
+        >
+          🌊 BahaGuard AI Live PH Map ↗
+        </a>
+      }
 
       <!-- Offline Mode Indicator Banner -->
       @if (isOffline()) {
         <div class="absolute top-[58px] sm:top-[64px] left-0 right-0 z-30 bg-amber-600/95 text-slate-950 text-xs font-bold px-4 py-1.5 text-center shadow-lg">
-          📡 Offline Mode — Showing cached alerts &amp; emergency hotlines. Live updates will resume when reconnected.
+          📡 {{ i18n.t('offlineBanner') }}
         </div>
       }
 
@@ -828,6 +870,51 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
         </div>
       }
 
+      <!-- Offline Go-Bag & Disaster Readiness Checklist Modal -->
+      @if (isGoBagOpen()) {
+        <div
+          class="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4"
+          (click)="isGoBagOpen.set(false)"
+        >
+          <div
+            class="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+            (click)="$event.stopPropagation()"
+          >
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 class="text-sm font-extrabold text-white">🎒 {{ i18n.t('checklistTitle') }}</h2>
+                <p class="text-[11px] text-slate-400">{{ i18n.t('checklistSubtitle') }}</p>
+              </div>
+              <button
+                type="button"
+                (click)="isGoBagOpen.set(false)"
+                class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm"
+              >
+                ✕
+              </button>
+            </div>
+            <div class="p-4 overflow-y-auto space-y-2">
+              @for (item of goBagItems(); track item.id) {
+                <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 cursor-pointer hover:border-emerald-500/40">
+                  <input
+                    type="checkbox"
+                    [checked]="item.checked"
+                    (change)="toggleGoBagItem(item.id)"
+                    class="mt-0.5 accent-emerald-500 w-4 h-4"
+                  />
+                  <div class="text-xs">
+                    <div class="font-semibold" [class.line-through]="item.checked" [class.text-slate-500]="item.checked" [class.text-slate-100]="!item.checked">
+                      {{ i18n.lang() === 'fil' ? item.fil : item.en }}
+                    </div>
+                    <div class="text-[10px] text-slate-500">{{ item.category }}</div>
+                  </div>
+                </label>
+              }
+            </div>
+          </div>
+        </div>
+      }
+
       <!-- Report Incident Modal -->
       @if (isReportModalOpen()) {
         <app-report-incident
@@ -848,6 +935,7 @@ export class LiveMapComponent implements OnInit {
   public readonly signalrService = inject(SignalRService);
   public readonly geoService = inject(GeolocationService);
   public readonly watchlistService = inject(WatchlistService);
+  public readonly i18n = inject(I18nService);
 
   private map: L.Map | null = null;
   private baseTileLayer: L.TileLayer | null = null;
@@ -862,6 +950,8 @@ export class LiveMapComponent implements OnInit {
   public readonly isHotlinesOpen = signal<boolean>(false);
   public readonly isFeedDrawerOpen = signal<boolean>(false);
   public readonly isPlacesDrawerOpen = signal<boolean>(false);
+  public readonly isGoBagOpen = signal<boolean>(false);
+  public readonly isEmbedMode = signal<boolean>(false);
   public readonly newPlaceLabel = signal<string>('');
   public readonly newPlaceRadius = signal<number>(3000);
   public readonly radarEnabled = signal<boolean>(false);
@@ -871,6 +961,10 @@ export class LiveMapComponent implements OnInit {
   public readonly incidentSummary = signal<IncidentSummary | null>(null);
   public readonly feedTab = signal<'alerts' | 'sources'>('alerts');
   public readonly feedSourceFilter = signal<SourceTier | 'All'>('All');
+
+  public readonly goBagItems = signal<{ id: string; category: string; en: string; fil: string; checked: boolean }[]>(
+    this.loadGoBagChecklist()
+  );
   public readonly officialFeed = signal<FloodReport[]>([]);
   public readonly trustedSources = signal<TrustedSource[]>([]);
   public readonly notificationsEnabled = signal<boolean>(false);
@@ -905,6 +999,12 @@ export class LiveMapComponent implements OnInit {
   ];
 
   ngOnInit(): void {
+    // Support ?embed=1 clean iframe mode for LGU & news sites
+    const embedParam = this.route.snapshot.queryParamMap.get('embed');
+    if (embedParam === '1' || embedParam === 'true') {
+      this.isEmbedMode.set(true);
+    }
+
     // Track browser online/offline state for PWA offline indicator
     if (typeof window !== 'undefined') {
       const onOnline = () => this.isOffline.set(false);
@@ -1186,6 +1286,46 @@ export class LiveMapComponent implements OnInit {
     }
 
     this.sheltersLayer = group.addTo(this.map);
+  }
+
+  public toggleGoBagItem(id: string): void {
+    const updated = this.goBagItems().map((item) =>
+      item.id === id ? { ...item, checked: !item.checked } : item
+    );
+    this.goBagItems.set(updated);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem(
+          'bahaguard_gobag_v1',
+          JSON.stringify(updated.filter((i) => i.checked).map((i) => i.id))
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  }
+
+  private loadGoBagChecklist(): { id: string; category: string; en: string; fil: string; checked: boolean }[] {
+    const defaults = [
+      { id: 'water', category: '🌊 Flood / Typhoon', en: '3-day supply of drinking water (3L/person/day) & ready-to-eat food', fil: 'Inuming tubig para sa 3 araw at ready-to-eat na pagkain' },
+      { id: 'docs', category: '📄 Essentials', en: 'Waterproof pouch with valid IDs, cash, and emergency contact list', fil: 'Waterproof na lagayan ng IDs, cash, at listahan ng emergency contacts' },
+      { id: 'power', category: '🔦 Power & Comms', en: 'Charged powerbank, flashlight, whistle, and extra batteries', fil: 'Powerbank na puno, flashlight, pito (whistle), at ekstrang baterya' },
+      { id: 'meds', category: '🏥 Medical', en: 'First-aid kit, maintenance medicines, face masks, and alcohol', fil: 'First-aid kit, maintenance na gamot, face mask, at alcohol' },
+      { id: 'fire', category: '🔥 Fire Safety', en: 'Know 2 exit routes, keep wet towel ready, never use elevators', fil: 'Alamin ang 2 labasan, maghanda ng basang tuwalya, huwag gumamit ng elevator' },
+      { id: 'quake', category: '🌋 Earthquake / Landslide', en: 'Identify Drop-Cover-Hold spots & nearest safe evacuation shelter', fil: 'Alamin ang Drop-Cover-Hold spot at pinakamalapit na evacuation shelter' }
+    ];
+
+    let savedIds: string[] = [];
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        const raw = window.localStorage.getItem('bahaguard_gobag_v1');
+        if (raw) savedIds = JSON.parse(raw);
+      } catch {
+        savedIds = [];
+      }
+    }
+
+    return defaults.map((d) => ({ ...d, checked: savedIds.includes(d.id) }));
   }
 
   private addCommuterGpsMarker(lat: number, lng: number): void {

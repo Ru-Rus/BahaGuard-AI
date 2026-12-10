@@ -43,4 +43,12 @@ public interface IFloodReportService
     Task<ConfirmReportResponseDto> DismissReportAsync(
         Guid id,
         CancellationToken cancellationToken = default);
+
+    Task<IncidentAnalyticsDto> GetIncidentAnalyticsAsync(
+        int days = 7,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<FloodReportResponseDto>> GetExportableActiveReportsAsync(
+        string? hazardType = null,
+        CancellationToken cancellationToken = default);
 }

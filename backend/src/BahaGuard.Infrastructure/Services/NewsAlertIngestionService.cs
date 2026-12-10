@@ -25,6 +25,7 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
     private readonly INewsFeedReader _feedReader;
     private readonly INewsFloodExtractor _floodExtractor;
     private readonly IFloodAlertNotifier? _alertNotifier;
+    private readonly IAlertWebhookService? _alertWebhookService;
     private readonly NewsFeedOptions _options;
     private readonly ILogger<NewsAlertIngestionService> _logger;
 
@@ -34,12 +35,14 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
         INewsFloodExtractor floodExtractor,
         IOptions<NewsFeedOptions> options,
         ILogger<NewsAlertIngestionService> logger,
-        IFloodAlertNotifier? alertNotifier = null)
+        IFloodAlertNotifier? alertNotifier = null,
+        IAlertWebhookService? alertWebhookService = null)
     {
         _dbContext = dbContext;
         _feedReader = feedReader;
         _floodExtractor = floodExtractor;
         _alertNotifier = alertNotifier;
+        _alertWebhookService = alertWebhookService;
         _options = options.Value;
         _logger = logger;
     }
@@ -423,6 +426,11 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
                 }
             }
 
+            if (_alertWebhookService != null && existingReport.IsTrending)
+            {
+                await _alertWebhookService.NotifyIncidentAsync(mergedDto, "Trending Hotspot Alert", cancellationToken);
+            }
+
             return (mergedDto, true);
         }
 
@@ -466,6 +474,13 @@ public class NewsAlertIngestionService : INewsAlertIngestionService
             {
                 await _alertNotifier.BroadcastTrendingAlertAsync(createdDto, cancellationToken);
             }
+        }
+
+        if (_alertWebhookService != null &&
+            (newReport.IsTrending || string.Equals(newReport.SourceTier, "OfficialAgency", StringComparison.OrdinalIgnoreCase)))
+        {
+            var reason = newReport.IsTrending ? "Trending Hotspot Alert" : "Official Agency Advisory";
+            await _alertWebhookService.NotifyIncidentAsync(createdDto, reason, cancellationToken);
         }
 
         return (createdDto, false);

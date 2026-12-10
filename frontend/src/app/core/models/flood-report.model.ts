@@ -239,4 +239,33 @@ export interface SystemHealthTelemetry {
   adminAuthConfigured?: boolean;
 }
 
+export interface DailyIncidentBucket {
+  date: string;
+  total: number;
+  flood: number;
+  fire: number;
+  landslide: number;
+  earthquake: number;
+  roadblock: number;
+}
+
+export interface CityIncidentCount {
+  city: string;
+  count: number;
+  criticalCount: number;
+}
+
+export interface IncidentAnalytics {
+  windowDays: number;
+  totalIncidents: number;
+  activeIncidents: number;
+  verifiedPercentage: number;
+  byHazardType: Record<string, number>;
+  bySourceTier: Record<string, number>;
+  topCities: CityIncidentCount[];
+  dailyTrend: DailyIncidentBucket[];
+  generatedAtUtc: string;
+}
+
+
 

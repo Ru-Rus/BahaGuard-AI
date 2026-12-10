@@ -434,6 +434,158 @@ public class FloodReportService(
             Message: "Report dismissed and removed from active map.");
     }
 
+    public async Task<IncidentAnalyticsDto> GetIncidentAnalyticsAsync(
+        int days = 7,
+        CancellationToken cancellationToken = default)
+    {
+        var windowDays = Math.Clamp(days, 1, 90);
+        var now = DateTimeOffset.UtcNow;
+        var since = now.AddDays(-windowDays);
+
+        var rows = await dbContext.FloodReports
+            .AsNoTracking()
+            .Where(r => r.CreatedAt >= since && r.Status != "Dismissed")
+            .Select(r => new
+            {
+                r.HazardType,
+                r.SourceTier,
+                r.City,
+                r.SeverityLevel,
+                r.Status,
+                r.ExpiresAt,
+                r.CreatedAt
+            })
+            .ToListAsync(cancellationToken);
+
+        var byHazard = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Flood"] = 0,
+            ["Fire"] = 0,
+            ["Landslide"] = 0,
+            ["Earthquake"] = 0,
+            ["Roadblock"] = 0
+        };
+
+        var byTier = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["OfficialAgency"] = 0,
+            ["AccreditedNews"] = 0,
+            ["CitizenReport"] = 0
+        };
+
+        var cityMap = new Dictionary<string, (int Count, int Critical)>(StringComparer.OrdinalIgnoreCase);
+
+        // Pre-populate daily buckets in chronological order
+        var bucketDates = Enumerable.Range(0, windowDays)
+            .Select(offset => now.UtcDateTime.Date.AddDays(-(windowDays - 1 - offset)))
+            .ToList();
+
+        var dayCounts = bucketDates.ToDictionary(
+            d => d.ToString("yyyy-MM-dd"),
+            _ => new int[5]); // 0=Flood, 1=Fire, 2=Landslide, 3=Earthquake, 4=Roadblock
+
+        var activeCount = 0;
+        var verifiedCount = 0;
+
+        foreach (var row in rows)
+        {
+            var hazard = FloodReport.NormalizeHazardType(row.HazardType);
+            byHazard[hazard] = byHazard.GetValueOrDefault(hazard) + 1;
+
+            var tier = string.IsNullOrWhiteSpace(row.SourceTier) ? "CitizenReport" : row.SourceTier;
+            byTier[tier] = byTier.GetValueOrDefault(tier) + 1;
+
+            if (string.Equals(tier, "OfficialAgency", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(tier, "AccreditedNews", StringComparison.OrdinalIgnoreCase))
+            {
+                verifiedCount++;
+            }
+
+            if (row.Status == "Active" && row.ExpiresAt > now)
+            {
+                activeCount++;
+            }
+
+            var cityName = string.IsNullOrWhiteSpace(row.City) ? "Unknown" : row.City.Trim();
+            var isCrit = string.Equals(row.SeverityLevel, "Critical", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(row.SeverityLevel, "High", StringComparison.OrdinalIgnoreCase);
+            var prev = cityMap.GetValueOrDefault(cityName);
+            cityMap[cityName] = (prev.Count + 1, prev.Critical + (isCrit ? 1 : 0));
+
+            var dateKey = row.CreatedAt.UtcDateTime.ToString("yyyy-MM-dd");
+            if (dayCounts.TryGetValue(dateKey, out var arr))
+            {
+                var idx = hazard switch
+                {
+                    "Fire" => 1,
+                    "Landslide" => 2,
+                    "Earthquake" => 3,
+                    "Roadblock" => 4,
+                    _ => 0
+                };
+                arr[idx]++;
+            }
+        }
+
+        var topCities = cityMap
+            .OrderByDescending(kv => kv.Value.Count)
+            .ThenByDescending(kv => kv.Value.Critical)
+            .Take(10)
+            .Select(kv => new CityIncidentCountDto(kv.Key, kv.Value.Count, kv.Value.Critical))
+            .ToList();
+
+        var dailyTrend = bucketDates.Select(d =>
+        {
+            var key = d.ToString("yyyy-MM-dd");
+            var arr = dayCounts[key];
+            return new DailyIncidentBucketDto(
+                Date: key,
+                Total: arr[0] + arr[1] + arr[2] + arr[3] + arr[4],
+                Flood: arr[0],
+                Fire: arr[1],
+                Landslide: arr[2],
+                Earthquake: arr[3],
+                Roadblock: arr[4]);
+        }).ToList();
+
+        var verifiedPct = rows.Count == 0 ? 0.0 : Math.Round((double)verifiedCount * 100.0 / rows.Count, 1);
+
+        return new IncidentAnalyticsDto(
+            WindowDays: windowDays,
+            TotalIncidents: rows.Count,
+            ActiveIncidents: activeCount,
+            VerifiedPercentage: verifiedPct,
+            ByHazardType: byHazard,
+            BySourceTier: byTier,
+            TopCities: topCities,
+            DailyTrend: dailyTrend,
+            GeneratedAtUtc: now);
+    }
+
+    public async Task<IReadOnlyList<FloodReportResponseDto>> GetExportableActiveReportsAsync(
+        string? hazardType = null,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var query = dbContext.FloodReports
+            .AsNoTracking()
+            .Where(r => r.Status == "Active" && r.ExpiresAt > now);
+
+        if (!string.IsNullOrWhiteSpace(hazardType) &&
+            !hazardType.Equals("All", StringComparison.OrdinalIgnoreCase))
+        {
+            var normalized = FloodReport.NormalizeHazardType(hazardType);
+            query = query.Where(r => r.HazardType == normalized);
+        }
+
+        var reports = await query
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(500)
+            .ToListAsync(cancellationToken);
+
+        return reports.Select(r => MapToDto(r, distanceMeters: null)).ToList();
+    }
+
     private static (bool IsBlocking, string Reason) EvaluateRouteHazard(FloodReport report, string vehicle)
     {
         if (report.IsRoadBlocked)
