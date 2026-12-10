@@ -10,7 +10,8 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import * as L from 'leaflet';
-import { FloodReport, HazardType, LocationSearchResult, VehicleType } from '../../core/models/flood-report.model';
+import { MarkerClusterGroup } from 'leaflet.markercluster';
+import { FloodReport, HazardType, LocationSearchResult, SourceTier, TrustedSource, VehicleType } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
 import { GeolocationService, LandmarkPreset } from '../../core/services/geolocation.service';
 import { SignalRService } from '../../core/services/signalr.service';
@@ -50,7 +51,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
         </div>
 
         <!-- Real-Time SignalR Status Indicator -->
-        <div class="hidden md:flex items-center gap-4 text-xs font-medium">
+        <div class="hidden xl:flex items-center gap-4 text-xs font-medium">
           <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700">
             <span
               class="w-2.5 h-2.5 rounded-full"
@@ -62,15 +63,38 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
           </div>
         </div>
 
-        <!-- Action Buttons: Hotlines, Sync, Audit & Report Incident -->
+        <!-- Action Buttons: Alerts, Feed, Hotlines, Sync, Audit & Report -->
         <div class="flex items-center gap-1.5 sm:gap-2">
           <!-- Mobile SignalR Dot -->
-          <div class="md:hidden flex items-center pr-0.5" title="SignalR live alert stream">
+          <div class="xl:hidden flex items-center pr-0.5" title="SignalR live alert stream">
             <span
               class="w-2.5 h-2.5 rounded-full"
               [class]="signalrService.isConnected() ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'"
             ></span>
           </div>
+
+          <!-- Browser Notification Alerts Toggle -->
+          <button
+            (click)="toggleBrowserNotifications()"
+            [title]="notificationsEnabled() ? 'Disable live browser alerts' : 'Enable live browser alerts for trending & official hazards'"
+            [class]="notificationsEnabled()
+              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+              : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border-slate-700/80'"
+            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl font-semibold text-xs border transition shadow-sm active:scale-95"
+          >
+            <span>{{ notificationsEnabled() ? '🔔' : '🔕' }}</span>
+            <span class="hidden lg:inline">{{ notificationsEnabled() ? 'Alerts On' : 'Alerts' }}</span>
+          </button>
+
+          <!-- Live Verified Feed & Sources Drawer Button -->
+          <button
+            (click)="openFeedDrawer()"
+            title="Live Verified Alerts & Accredited Sources"
+            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-cyan-300 font-semibold text-xs border border-cyan-500/35 transition shadow-sm active:scale-95"
+          >
+            <span>📰</span>
+            <span class="hidden md:inline">Feed</span>
+          </button>
 
           <!-- Emergency Hotlines Button -->
           <button
@@ -79,7 +103,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
             class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 font-semibold text-xs border border-rose-500/35 transition shadow-sm active:scale-95"
           >
             <span>🚨</span>
-            <span class="hidden md:inline">Hotlines</span>
+            <span class="hidden lg:inline">Hotlines</span>
           </button>
 
           <!-- News Alert Sync Button -->
@@ -90,7 +114,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
             class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-cyan-300 font-medium text-xs border border-slate-700/80 transition shadow-sm active:scale-95 disabled:opacity-50"
           >
             <span [class.animate-spin]="isIngestingNews()">📡</span>
-            <span class="hidden md:inline">{{ isIngestingNews() ? 'Syncing...' : 'Sync News' }}</span>
+            <span class="hidden lg:inline">{{ isIngestingNews() ? 'Syncing...' : 'Sync' }}</span>
           </button>
 
           <!-- Property Auditor Link -->
@@ -99,7 +123,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
             class="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white font-medium text-xs border border-slate-700/80 transition shadow-sm active:scale-95"
           >
             <span>🛡️</span>
-            <span class="hidden xs:inline sm:inline">Auditor</span>
+            <span class="hidden sm:inline">Auditor</span>
           </a>
 
           <!-- Desktop Report Incident Button -->
@@ -459,6 +483,154 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
         </div>
       }
 
+      <!-- Live Verified News & Accredited Sources Slide-Over Drawer -->
+      @if (isFeedDrawerOpen()) {
+        <div
+          class="fixed inset-0 z-50 flex justify-end bg-slate-950/70 backdrop-blur-sm"
+          (click)="isFeedDrawerOpen.set(false)"
+          (keydown.escape)="isFeedDrawerOpen.set(false)"
+          tabindex="-1"
+        >
+          <aside
+            class="w-full max-w-md h-full bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col text-slate-100"
+            (click)="$event.stopPropagation()"
+          >
+            <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 class="text-base font-bold text-white flex items-center gap-2">
+                  <span>📰</span>
+                  <span>Verified Feed &amp; Sources</span>
+                </h2>
+                <p class="text-[11px] text-slate-400">Official PH agencies &amp; accredited news only</p>
+              </div>
+              <button
+                type="button"
+                (click)="isFeedDrawerOpen.set(false)"
+                class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition"
+                aria-label="Close feed drawer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <!-- Drawer Tabs -->
+            <div class="px-4 pt-3 pb-2 flex gap-2 border-b border-slate-800">
+              <button
+                type="button"
+                (click)="feedTab.set('alerts')"
+                [class]="feedTab() === 'alerts'
+                  ? 'bg-cyan-500 text-slate-950 font-bold'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+                class="flex-1 py-1.5 rounded-xl text-xs transition"
+              >
+                🚨 Live Alerts ({{ officialFeed().length }})
+              </button>
+              <button
+                type="button"
+                (click)="feedTab.set('sources')"
+                [class]="feedTab() === 'sources'
+                  ? 'bg-cyan-500 text-slate-950 font-bold'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+                class="flex-1 py-1.5 rounded-xl text-xs transition"
+              >
+                🏛️ Accredited Sources ({{ trustedSources().length }})
+              </button>
+            </div>
+
+            @if (feedTab() === 'alerts') {
+              <!-- Source Tier Filter Pills -->
+              <div class="px-4 py-2 flex items-center gap-1.5 border-b border-slate-800/80">
+                <button
+                  type="button"
+                  (click)="setFeedSourceFilter('All')"
+                  [class]="feedSourceFilter() === 'All' ? 'bg-slate-100 text-slate-950 font-bold' : 'bg-slate-800 text-slate-300'"
+                  class="px-2.5 py-1 rounded-lg text-[11px] transition"
+                >
+                  All Verified
+                </button>
+                <button
+                  type="button"
+                  (click)="setFeedSourceFilter('OfficialAgency')"
+                  [class]="feedSourceFilter() === 'OfficialAgency' ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-800 text-emerald-300'"
+                  class="px-2.5 py-1 rounded-lg text-[11px] transition"
+                >
+                  🏛️ Official Agency
+                </button>
+                <button
+                  type="button"
+                  (click)="setFeedSourceFilter('AccreditedNews')"
+                  [class]="feedSourceFilter() === 'AccreditedNews' ? 'bg-cyan-500 text-slate-950 font-bold' : 'bg-slate-800 text-cyan-300'"
+                  class="px-2.5 py-1 rounded-lg text-[11px] transition"
+                >
+                  📰 Accredited News
+                </button>
+              </div>
+
+              <div class="flex-1 overflow-y-auto p-4 space-y-2.5">
+                @if (officialFeed().length === 0) {
+                  <div class="text-center py-10 text-xs text-slate-400">
+                    No active official alerts loaded yet. Click <b>Sync</b> to fetch the latest accredited PH feeds.
+                  </div>
+                } @else {
+                  @for (alert of officialFeed(); track alert.id) {
+                    <button
+                      type="button"
+                      (click)="jumpToFeedAlert(alert)"
+                      class="w-full text-left p-3 rounded-2xl bg-slate-950/80 hover:bg-slate-800/80 border border-slate-800 transition space-y-1.5"
+                    >
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-800 text-cyan-300 border border-slate-700">
+                          {{ getHazardEmoji(alert.hazardType) }} {{ alert.hazardType ?? 'Flood' }}
+                        </span>
+                        @if (alert.isTrending) {
+                          <span class="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-500/40">
+                            🔥 Trending · {{ alert.corroborationCount ?? 1 }}x
+                          </span>
+                        }
+                      </div>
+                      <p class="text-xs font-bold text-white">{{ alert.extractedLocationName }} · {{ alert.city }}</p>
+                      <p class="text-[11px] text-slate-400 line-clamp-2">{{ alert.rawDescription }}</p>
+                      <div class="flex items-center justify-between text-[10px] pt-1">
+                        <span [class]="alert.sourceTier === 'OfficialAgency' ? 'text-emerald-400 font-semibold' : 'text-cyan-400 font-semibold'">
+                          {{ alert.sourceTier === 'OfficialAgency' ? '🏛️' : '📰' }} {{ alert.sourceName || alert.reporterAlias }}
+                        </span>
+                        <span class="text-slate-500">Fly to pin →</span>
+                      </div>
+                    </button>
+                  }
+                }
+              </div>
+            } @else {
+              <div class="flex-1 overflow-y-auto p-4 space-y-2">
+                @for (src of trustedSources(); track src.domain) {
+                  <div class="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="text-xs font-bold text-white truncate">{{ src.name }}</p>
+                      <p class="text-[10px] text-slate-400 font-mono truncate">{{ src.domain }} · {{ src.category }}</p>
+                    </div>
+                    <span
+                      [class]="src.tier === 'OfficialAgency'
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'"
+                      class="px-2 py-0.5 rounded-lg text-[9px] font-bold uppercase border whitespace-nowrap"
+                    >
+                      {{ src.tier === 'OfficialAgency' ? '🏛️ Official' : '📰 Accredited' }}
+                    </span>
+                  </div>
+                }
+              </div>
+            }
+          </aside>
+        </div>
+      }
+
+      <!-- Quick Action Feedback Toast -->
+      @if (actionToast(); as toast) {
+        <div class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-slate-900/95 border border-cyan-500/50 text-cyan-300 text-xs font-semibold shadow-2xl backdrop-blur-md">
+          {{ toast }}
+        </div>
+      }
+
       <!-- Report Incident Modal -->
       @if (isReportModalOpen()) {
         <app-report-incident
@@ -480,13 +652,20 @@ export class LiveMapComponent implements OnInit {
   public readonly geoService = inject(GeolocationService);
 
   private map: L.Map | null = null;
-  private markersLayer: L.LayerGroup | null = null;
+  private markersLayer: MarkerClusterGroup | null = null;
 
   public readonly selectedVehicle = signal<VehicleType>('All');
   public readonly selectedHazard = signal<HazardType | 'All'>('All');
   public readonly trendingOnly = signal<boolean>(false);
   public readonly isReportModalOpen = signal<boolean>(false);
   public readonly isHotlinesOpen = signal<boolean>(false);
+  public readonly isFeedDrawerOpen = signal<boolean>(false);
+  public readonly feedTab = signal<'alerts' | 'sources'>('alerts');
+  public readonly feedSourceFilter = signal<SourceTier | 'All'>('All');
+  public readonly officialFeed = signal<FloodReport[]>([]);
+  public readonly trustedSources = signal<TrustedSource[]>([]);
+  public readonly notificationsEnabled = signal<boolean>(false);
+  public readonly actionToast = signal<string | null>(null);
   public readonly showMobileLegend = signal<boolean>(false);
   public readonly showTrendingPanel = signal<boolean>(true);
   public readonly isIngestingNews = signal<boolean>(false);
@@ -517,11 +696,22 @@ export class LiveMapComponent implements OnInit {
   ];
 
   ngOnInit(): void {
+    // Restore saved browser notification preference if permission is still granted
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      const saved = localStorage.getItem('bahaguard_alerts_enabled') === 'true';
+      if (saved && Notification.permission === 'granted') {
+        this.notificationsEnabled.set(true);
+      }
+    }
+
     // Listen for live SignalR flood pushes
     this.signalrService.newReport$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((report) => {
         this.handleLiveReportPushed(report);
+        if (report.sourceTier === 'OfficialAgency') {
+          this.sendBrowserNotification(report, 'Official Agency Alert');
+        }
       });
 
     // Listen for real-time Trending Hotspot promotions
@@ -529,6 +719,7 @@ export class LiveMapComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((report) => {
         this.upsertTrendingHotspot(report);
+        this.sendBrowserNotification(report, 'Trending Hotspot Alert');
       });
   }
 
@@ -568,7 +759,13 @@ export class LiveMapComponent implements OnInit {
       attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors • BahaGuard AI'
     }).addTo(this.map);
 
-    this.markersLayer = L.layerGroup().addTo(this.map);
+    this.markersLayer = new MarkerClusterGroup({
+      maxClusterRadius: 45,
+      spiderfyOnMaxZoom: true,
+      showCoverageOnHover: false,
+      zoomToBoundsOnClick: true
+    });
+    this.map.addLayer(this.markersLayer as unknown as L.Layer);
 
     // Commuter current GPS blue marker
     this.addCommuterGpsMarker(coords.lat, coords.lng);
@@ -836,8 +1033,168 @@ export class LiveMapComponent implements OnInit {
           maxWidth: typeof window !== 'undefined' ? Math.min(window.innerWidth - 48, 320) : 300
         });
 
+      marker.on('popupopen', (e: L.PopupEvent) => {
+        const container = e.popup.getElement();
+        if (!container) return;
+
+        const confirmBtn = container.querySelector<HTMLButtonElement>('[data-action="confirm-active"]');
+        const recedeBtn = container.querySelector<HTMLButtonElement>('[data-action="confirm-receding"]');
+        const shareBtn = container.querySelector<HTMLButtonElement>('[data-action="copy-share"]');
+
+        if (confirmBtn) {
+          confirmBtn.onclick = () => this.confirmIncident(report, true, confirmBtn);
+        }
+        if (recedeBtn) {
+          recedeBtn.onclick = () => this.confirmIncident(report, false, recedeBtn);
+        }
+        if (shareBtn) {
+          shareBtn.onclick = () => this.copyShareLink(report, shareBtn);
+        }
+      });
+
       this.markersLayer?.addLayer(marker);
     });
+  }
+
+  public openFeedDrawer(): void {
+    this.isFeedDrawerOpen.set(true);
+    this.loadOfficialFeed();
+    if (this.trustedSources().length === 0) {
+      this.apiService
+        .getTrustedSources()
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (sources) => this.trustedSources.set(sources),
+          error: (err) => console.error('Failed to load trusted sources:', err)
+        });
+    }
+  }
+
+  public setFeedSourceFilter(tier: SourceTier | 'All'): void {
+    this.feedSourceFilter.set(tier);
+    this.loadOfficialFeed();
+  }
+
+  public loadOfficialFeed(): void {
+    const tier = this.feedSourceFilter();
+    this.apiService
+      .getRecentOfficialAlerts(25, undefined, tier === 'All' ? undefined : tier)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (alerts) => this.officialFeed.set(alerts),
+        error: (err) => console.error('Failed to load official feed:', err)
+      });
+  }
+
+  public jumpToFeedAlert(alert: FloodReport): void {
+    this.isFeedDrawerOpen.set(false);
+    this.focusOnTrendingHotspot(alert);
+  }
+
+  public async toggleBrowserNotifications(): Promise<void> {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      this.showToast('Browser notifications are not supported on this device.');
+      return;
+    }
+
+    if (this.notificationsEnabled()) {
+      this.notificationsEnabled.set(false);
+      localStorage.setItem('bahaguard_alerts_enabled', 'false');
+      this.showToast('🔕 Live browser alerts paused.');
+      return;
+    }
+
+    if (Notification.permission === 'granted') {
+      this.notificationsEnabled.set(true);
+      localStorage.setItem('bahaguard_alerts_enabled', 'true');
+      this.showToast('🔔 Live browser alerts enabled!');
+      return;
+    }
+
+    if (Notification.permission === 'denied') {
+      this.showToast('Notifications blocked in browser settings.');
+      return;
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission === 'granted') {
+      this.notificationsEnabled.set(true);
+      localStorage.setItem('bahaguard_alerts_enabled', 'true');
+      this.showToast('🔔 Live browser alerts enabled!');
+    } else {
+      this.showToast('Notification permission was not granted.');
+    }
+  }
+
+  private sendBrowserNotification(report: FloodReport, heading: string): void {
+    if (!this.notificationsEnabled() || typeof window === 'undefined' || !('Notification' in window)) {
+      return;
+    }
+    if (Notification.permission !== 'granted') return;
+
+    try {
+      const emoji = this.getHazardEmoji(report.hazardType);
+      const title = `${emoji} ${heading}: ${report.extractedLocationName}`;
+      const body = `${report.city} — ${report.rawDescription.slice(0, 110)}`;
+      const notification = new Notification(title, { body, icon: 'favicon.ico' });
+      notification.onclick = () => {
+        window.focus();
+        this.focusOnTrendingHotspot(report);
+      };
+    } catch {
+      // Ignore notification errors in restricted contexts
+    }
+  }
+
+  private confirmIncident(report: FloodReport, stillActive: boolean, buttonEl: HTMLButtonElement): void {
+    buttonEl.disabled = true;
+    this.apiService
+      .confirmReport(report.id, { stillFlooded: stillActive })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.showToast(stillActive ? '👍 Confirmed still active!' : '✅ Marked as receding/clearing.');
+          if (stillActive) {
+            const updated = this.activeReports().map((r) =>
+              r.id === report.id
+                ? { ...r, corroborationCount: (r.corroborationCount ?? 1) + 1, status: res.status, expiresAt: res.expiresAt }
+                : r
+            );
+            this.activeReports.set(updated);
+          } else {
+            this.activeReports.set(this.activeReports().filter((r) => r.id !== report.id));
+          }
+          this.renderMarkers();
+          this.loadTrendingHotspots();
+        },
+        error: () => {
+          buttonEl.disabled = false;
+          this.showToast('Could not submit confirmation. Please try again.');
+        }
+      });
+  }
+
+  private copyShareLink(report: FloodReport, buttonEl: HTMLButtonElement): void {
+    if (typeof window === 'undefined') return;
+    const shareUrl = `${window.location.origin}/?incident=${encodeURIComponent(report.id)}`;
+    navigator.clipboard?.writeText(shareUrl).then(() => {
+      buttonEl.textContent = '✓ Copied!';
+      this.showToast('🔗 Incident link copied to clipboard!');
+      setTimeout(() => {
+        buttonEl.textContent = '🔗 Share';
+      }, 2000);
+    }).catch(() => {
+      this.showToast(shareUrl);
+    });
+  }
+
+  private showToast(message: string): void {
+    this.actionToast.set(message);
+    setTimeout(() => {
+      if (this.actionToast() === message) {
+        this.actionToast.set(null);
+      }
+    }, 3200);
   }
 
   private getPinColor(report: FloodReport, vehicle: VehicleType): 'green' | 'amber' | 'red' {
@@ -1001,6 +1358,20 @@ export class LiveMapComponent implements OnInit {
           </span>
         </div>`;
 
+    const actionBarHtml = `
+      <div class="mt-3 pt-2 border-t border-slate-800 flex items-center gap-1.5">
+        <button type="button" data-action="confirm-active" class="flex-1 px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-[10px] font-bold transition">
+          👍 Still Active
+        </button>
+        <button type="button" data-action="confirm-receding" class="flex-1 px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold transition">
+          ✅ Clearing
+        </button>
+        <button type="button" data-action="copy-share" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px] font-semibold transition">
+          🔗 Share
+        </button>
+      </div>
+    `;
+
     return `
       <div class="p-4 bg-slate-900 text-slate-100 rounded-2xl text-xs max-w-xs">
         ${photoTag}
@@ -1019,6 +1390,7 @@ export class LiveMapComponent implements OnInit {
         <p class="mt-1 text-slate-300 italic whitespace-pre-line">"${safeDesc}"</p>
         ${sourceLinkHtml}
         ${roadStatusHtml}
+        ${actionBarHtml}
       </div>
     `;
   }

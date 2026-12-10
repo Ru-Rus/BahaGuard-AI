@@ -19,6 +19,7 @@
     "@angular/router": "^22.3.0",
     "@microsoft/signalr": "^11.0.0",
     "leaflet": "^1.9.4",
+    "leaflet.markercluster": "^2.0.0",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
   },
