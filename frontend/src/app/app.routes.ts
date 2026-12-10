@@ -24,6 +24,14 @@ export const routes: Routes = [
     title: 'BahaGuard AI - Commuter Safe Route Checker'
   },
   {
+    path: 'analytics',
+    loadComponent: () =>
+      import('./features/analytics-dashboard/analytics-dashboard.component').then(
+        (m) => m.AnalyticsDashboardComponent
+      ),
+    title: 'BahaGuard AI - Nationwide Incident Analytics & Open Data'
+  },
+  {
     path: 'admin',
     loadComponent: () =>
       import('./features/admin-console/admin-console.component').then(

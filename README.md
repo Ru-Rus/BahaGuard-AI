@@ -120,7 +120,9 @@ See [`.env.example`](./.env.example) for the complete template:
 | `NewsFeeds__PollIntervalMinutes` | RSS ingestion polling interval | `10` |
 | `NewsFeeds__AutoIngestionEnabled` | Toggle background RSS polling | `true` |
 | `NewsFeeds__EnforceTrustedSourcesOnly` | Reject non-accredited/unverified RSS domains | `true` |
-| `ADMIN_API_KEY` | Optional production API key required via `X-Admin-Api-Key` on manual `/ingest` endpoints | *(unset in Development)* |
+| `ADMIN_API_KEY` | Optional production API key required via `X-Admin-Key` on admin ingestion & moderation endpoints | *(unset in Development)* |
+| `DISCORD_WEBHOOK_URL` | Optional Discord webhook URL for live Trending & Official Agency disaster alerts | *(optional)* |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Optional Telegram Bot API token & target chat/channel for outbound disaster alerts | *(optional)* |
 
 ---
 
@@ -131,16 +133,32 @@ See [`.env.example`](./.env.example) for the complete template:
 | `POST` | `/api/reports` | Submit a multi-hazard report (JSON or multipart with magic-byte validated photo; rate-limited) |
 | `GET` | `/api/reports/nearby` | Query active reports near lat/lng with optional `hazardType`, `sourceTier`, and `vehicleType` filters |
 | `GET` | `/api/reports/trending` | Retrieve top active trending hotspots (alias: `/api/incidents/trending`) |
+| `GET` | `/api/incidents/summary` | Live nationwide active incident totals grouped by hazard type and source tier |
+| `GET` | `/api/incidents/analytics` | 7-day / 30-day incident trends, top affected PH cities, and verified source ratio |
+| `GET` | `/api/incidents/export.geojson` | Open Data RFC 7946 GeoJSON feed for LGU DRRMOs, QGIS, and ArcGIS |
+| `GET` | `/api/incidents/export.csv` | Open Data CSV download of active multi-hazard incidents |
+| `POST` | `/api/routes/check` | Check a commuter route (OSRM polyline or direct corridor) for blocking hazards by vehicle type |
+| `GET` | `/api/evacuation-centers/nearby` | List nearby PH LGU & regional evacuation shelters with real-time 400m hazard safety checks |
+| `GET` | `/api/evacuation-centers/nearest-safe` | Locate the closest hazard-free evacuation shelter to user coordinates |
 | `GET` | `/api/reports/{id}` | Retrieve a specific incident report by ID |
 | `POST` | `/api/reports/{id}/confirm` | Confirm (`Still Active`) or mark (`Receding`) an incident and recalculate trending score |
-| `POST` | `/api/newsalerts/ingest` | Trigger on-demand accredited RSS ingestion (`X-Admin-Api-Key` + `NewsIngestPolicy` rate-limited) |
-| `POST` | `/api/newsalerts/ingest-text` | Ingest a direct official advisory payload (`X-Admin-Api-Key` + `NewsIngestPolicy` rate-limited) |
+| `GET` | `/api/reports/active` | Admin moderation list of active nationwide incidents (`X-Admin-Key`) |
+| `POST` | `/api/reports/{id}/dismiss` | Admin moderation dismissal of false/spam reports (`X-Admin-Key`) |
+| `POST` | `/api/newsalerts/ingest` | Trigger on-demand accredited RSS ingestion (`X-Admin-Key` + `NewsIngestPolicy` rate-limited) |
+| `POST` | `/api/newsalerts/ingest-text` | Ingest a direct official advisory payload (`X-Admin-Key` + `NewsIngestPolicy` rate-limited) |
 | `GET` | `/api/newsalerts/recent` | List recent official/accredited alerts with optional `hazardType` and `sourceTier` filters |
 | `GET` | `/api/newsalerts/sources` | List all accredited Philippine agencies and news outlets in the allowlist |
 | `GET` | `/api/locations/search` | Search nationwide Philippine cities, highways, and barangays |
 | `GET` | `/api/property-audit` | Run a 5-hazard property & area risk audit for any Philippine address |
 | `GET` | `/api/health` | Operational liveness & readiness telemetry (DB, active reports, article cache, Gemini status) |
 | `WS` | `/hubs/flood-alerts` | SignalR hub pushing `ReceiveNewFloodReport`, `ReceiveReportStatusUpdate`, and `ReceiveTrendingAlert` |
+
+### Frontend Routes
+- `/` — Live Multi-Hazard Map (with RainViewer Radar, Basemap Switcher, Evacuation Shelters, My Places Watchlist, EN/FIL Toggle, Offline Go-Bag Checklist, and `/?embed=1` iframe mode)
+- `/route-check` — Commuter Safe Route Checker (OSRM Philippine road routing + vehicle passability scan)
+- `/audit` — Nationwide Multi-Hazard Property & Area Risk Auditor
+- `/analytics` — Nationwide Incident Analytics & Open Data Exports (GeoJSON, CSV, `<iframe>` embed)
+- `/admin` — Admin & Operations Console (health telemetry, manual RSS/bulletin ingest, moderation)
 
 ---
 
@@ -154,7 +172,7 @@ dotnet test
 dotnet run --project src/BahaGuard.Api
 ```
 
-The backend test suite (`backend/tests/BahaGuard.UnitTests`) includes **66 unit and integration tests** covering domain entities, multi-hazard classification, trusted source allowlisting, SHA-256 article deduplication, trending velocity scoring, nationwide PH geocoding, property audits, magic-byte upload validation, constant-time admin API key checks, and API endpoints.
+The backend test suite (`backend/tests/BahaGuard.UnitTests`) includes **76 unit and integration tests** covering domain entities, multi-hazard classification, trusted source allowlisting, SHA-256 article deduplication, trending velocity scoring, nationwide PH geocoding, property audits, evacuation shelters, OSRM multi-segment route checking, Discord/Telegram alert webhooks, analytics & open-data exports, magic-byte upload validation, and admin API security.
 
 ### Frontend (Angular 22)
 ```bash
