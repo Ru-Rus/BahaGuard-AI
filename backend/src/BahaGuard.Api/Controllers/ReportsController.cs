@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using BahaGuard.Api.Hubs;
+using BahaGuard.Api.Security;
 using BahaGuard.Application.DTOs;
 using BahaGuard.Application.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -301,6 +302,79 @@ public class ReportsController(
                 }
             }
 
+            return Ok(result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return Problem(
+                statusCode: StatusCodes.Status404NotFound,
+                title: "Not Found",
+                detail: ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Live nationwide summary of active incidents grouped by hazard type and source tier.
+    /// </summary>
+    [HttpGet("summary")]
+    [HttpGet("/api/incidents/summary")]
+    [ProducesResponseType(typeof(IncidentSummaryDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetSummary(CancellationToken cancellationToken = default)
+    {
+        var summary = await floodReportService.GetIncidentSummaryAsync(cancellationToken);
+        return Ok(summary);
+    }
+
+    /// <summary>
+    /// Evaluate whether a commuter route corridor (Start -> Destination) intersects any active multi-hazard incidents.
+    /// </summary>
+    [HttpPost("/api/routes/check")]
+    [ProducesResponseType(typeof(RouteCheckResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> CheckRoute(
+        [FromBody] RouteCheckRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        var result = await floodReportService.CheckRouteHazardsAsync(request, cancellationToken);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Admin moderation list of currently active nationwide incidents.
+    /// </summary>
+    [HttpGet("active")]
+    [AdminApiKey]
+    [ProducesResponseType(typeof(IReadOnlyList<FloodReportResponseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetActiveReports(
+        [FromQuery] int limit = 100,
+        CancellationToken cancellationToken = default)
+    {
+        var reports = await floodReportService.GetActiveReportsAsync(limit, cancellationToken);
+        return Ok(reports);
+    }
+
+    /// <summary>
+    /// Admin moderation endpoint to dismiss a false/spam or outdated incident report immediately.
+    /// </summary>
+    [HttpPost("{id:guid}/dismiss")]
+    [AdminApiKey]
+    [ProducesResponseType(typeof(ConfirmReportResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DismissReport(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = await floodReportService.DismissReportAsync(id, cancellationToken);
+            await hubContext.Clients.All.ReceiveReportStatusUpdate(result.ReportId, result.Status);
             return Ok(result);
         }
         catch (KeyNotFoundException ex)

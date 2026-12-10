@@ -11,10 +11,11 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import * as L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
-import { FloodReport, HazardType, LocationSearchResult, SourceTier, TrustedSource, VehicleType } from '../../core/models/flood-report.model';
+import { FloodReport, HazardType, IncidentSummary, LocationSearchResult, SourceTier, TrustedSource, VehicleType, WatchedPlace } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
 import { GeolocationService, LandmarkPreset } from '../../core/services/geolocation.service';
 import { SignalRService } from '../../core/services/signalr.service';
+import { WatchlistService } from '../../core/services/watchlist.service';
 import { DepthIndicatorComponent } from '../../shared/components/depth-indicator.component';
 import { PassabilityBadgeComponent } from '../../shared/components/passability-badge.component';
 import { ReportIncidentComponent } from '../report-incident/report-incident.component';
@@ -117,13 +118,69 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
             <span class="hidden lg:inline">{{ isIngestingNews() ? 'Syncing...' : 'Sync' }}</span>
           </button>
 
+          <!-- Live Weather Radar Toggle -->
+          <button
+            (click)="toggleRainRadar()"
+            [title]="radarEnabled() ? 'Hide RainViewer precipitation radar' : 'Overlay live RainViewer precipitation radar'"
+            [class]="radarEnabled()
+              ? 'bg-sky-500/25 text-sky-300 border-sky-400/50'
+              : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border-slate-700/80'"
+            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl font-semibold text-xs border transition shadow-sm active:scale-95"
+          >
+            <span>🌧️</span>
+            <span class="hidden 2xl:inline">{{ radarEnabled() ? 'Radar On' : 'Radar' }}</span>
+          </button>
+
+          <!-- Map Style Switcher -->
+          <button
+            (click)="cycleMapStyle()"
+            title="Switch basemap style (Street / Dark / Terrain)"
+            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 font-semibold text-xs border border-slate-700/80 transition shadow-sm active:scale-95"
+          >
+            <span>🗺️</span>
+            <span class="hidden 2xl:inline">{{ mapStyle() }}</span>
+          </button>
+
+          <!-- My Places (Watchlist) Drawer Button -->
+          <button
+            (click)="isPlacesDrawerOpen.set(true)"
+            title="Saved Watchlist Places (Home, Work, Family)"
+            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-amber-300 font-semibold text-xs border border-amber-500/35 transition shadow-sm active:scale-95"
+          >
+            <span>📌</span>
+            <span class="hidden xl:inline">Places</span>
+            @if (watchlistService.places().length > 0) {
+              <span class="px-1.5 py-0.2 rounded-full bg-amber-500/25 text-[10px] font-bold">{{ watchlistService.places().length }}</span>
+            }
+          </button>
+
+          <!-- Safe Route Checker Link -->
+          <a
+            routerLink="/route-check"
+            title="Check Start -> Destination route for active hazards"
+            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-emerald-300 font-semibold text-xs border border-emerald-500/35 transition shadow-sm active:scale-95"
+          >
+            <span>🛣️</span>
+            <span class="hidden xl:inline">Route</span>
+          </a>
+
           <!-- Property Auditor Link -->
           <a
             routerLink="/audit"
+            title="Multi-Hazard Property Risk Auditor"
             class="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white font-medium text-xs border border-slate-700/80 transition shadow-sm active:scale-95"
           >
-            <span>🛡️</span>
-            <span class="hidden sm:inline">Auditor</span>
+            <span>🏠</span>
+            <span class="hidden lg:inline">Auditor</span>
+          </a>
+
+          <!-- Admin & Operations Console Link -->
+          <a
+            routerLink="/admin"
+            title="Admin & Operations Console"
+            class="hidden md:flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white font-medium text-xs border border-slate-700/80 transition shadow-sm active:scale-95"
+          >
+            <span>⚙️</span>
           </a>
 
           <!-- Desktop Report Incident Button -->
@@ -136,6 +193,31 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
           </button>
         </div>
       </header>
+
+      <!-- Offline Mode Indicator Banner -->
+      @if (isOffline()) {
+        <div class="absolute top-[58px] sm:top-[64px] left-0 right-0 z-30 bg-amber-600/95 text-slate-950 text-xs font-bold px-4 py-1.5 text-center shadow-lg">
+          📡 Offline Mode — Showing cached alerts &amp; emergency hotlines. Live updates will resume when reconnected.
+        </div>
+      }
+
+      <!-- Nationwide Incident Stats Pill Strip (Desktop/Tablet) -->
+      @if (incidentSummary(); as stats) {
+        <div class="hidden md:flex items-center gap-2 absolute bottom-4 left-14 z-20 px-3 py-1.5 rounded-full bg-slate-900/90 backdrop-blur border border-slate-700/80 shadow-xl text-[11px] font-semibold text-slate-200">
+          <span class="text-cyan-400 font-bold">PH Live: {{ stats.totalActive }}</span>
+          <span class="text-slate-600">|</span>
+          <span>🌊 {{ stats.byHazardType['Flood'] || 0 }}</span>
+          <span>🔥 {{ stats.byHazardType['Fire'] || 0 }}</span>
+          <span>⛰️ {{ stats.byHazardType['Landslide'] || 0 }}</span>
+          <span>🌋 {{ stats.byHazardType['Earthquake'] || 0 }}</span>
+          <span>🚧 {{ stats.byHazardType['Roadblock'] || 0 }}</span>
+          @if (stats.trendingCount > 0) {
+            <span class="px-1.5 py-0.5 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/40">
+              🔥 {{ stats.trendingCount }} Trending
+            </span>
+          }
+        </div>
+      }
 
       <!-- Floating Controls: Nationwide Search, Vehicle Selector & Horizontal Hotspots -->
       <div class="absolute top-14 sm:top-20 left-1/2 -translate-x-1/2 z-20 w-[96%] max-w-xl flex flex-col gap-1.5 items-center pointer-events-none">
@@ -631,6 +713,101 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
         </div>
       }
 
+      <!-- Saved Watchlist ("My Places") Slide-Over Drawer -->
+      @if (isPlacesDrawerOpen()) {
+        <div
+          class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex justify-end"
+          (click)="isPlacesDrawerOpen.set(false)"
+        >
+          <aside
+            class="w-full max-w-sm h-full bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col"
+            (click)="$event.stopPropagation()"
+          >
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 class="text-sm font-extrabold text-white">📌 My Watchlist Places</h2>
+                <p class="text-[11px] text-slate-400">Get targeted alerts when hazards hit your saved PH areas</p>
+              </div>
+              <button
+                type="button"
+                (click)="isPlacesDrawerOpen.set(false)"
+                class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <!-- Save Current Map Center Form -->
+            <div class="p-4 border-b border-slate-800 space-y-2.5 bg-slate-950/50">
+              <div class="text-xs font-bold text-slate-200">Save Current Map Center</div>
+              <input
+                type="text"
+                [value]="newPlaceLabel()"
+                (input)="newPlaceLabel.set($any($event.target).value)"
+                placeholder="Label (e.g., Home - Marikina, Office - BGC)"
+                class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500"
+              />
+              <div class="flex items-center gap-2">
+                <select
+                  [value]="newPlaceRadius()"
+                  (change)="newPlaceRadius.set(+$any($event.target).value)"
+                  class="px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200"
+                >
+                  <option [value]="2000">2 km radius</option>
+                  <option [value]="3000">3 km radius</option>
+                  <option [value]="5000">5 km radius</option>
+                  <option [value]="10000">10 km radius</option>
+                </select>
+                <button
+                  type="button"
+                  (click)="saveCurrentMapCenter()"
+                  class="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition"
+                >
+                  + Pin This Area
+                </button>
+              </div>
+            </div>
+
+            <!-- Saved Places List -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-2.5">
+              @if (watchlistService.places().length === 0) {
+                <div class="text-center py-8 text-xs text-slate-400 space-y-1">
+                  <div class="text-2xl">📍</div>
+                  <p>No saved places yet.</p>
+                  <p class="text-[11px] text-slate-500">Pan the map to your home, work, or family's city and click "Pin This Area".</p>
+                </div>
+              } @else {
+                @for (place of watchlistService.places(); track place.id) {
+                  <div class="p-3 rounded-xl bg-slate-800/80 border border-slate-700/80 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      (click)="flyToWatchedPlace(place)"
+                      class="text-left flex-1 min-w-0"
+                    >
+                      <div class="font-bold text-xs text-white truncate">{{ place.label }}</div>
+                      <div class="text-[11px] text-slate-400">
+                        {{ place.radiusMeters / 1000 }} km radius ·
+                        <span class="text-cyan-300 font-semibold">
+                          {{ watchlistService.countActiveIncidentsNear(place, activeReports()) }} nearby
+                        </span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      (click)="watchlistService.removePlace(place.id)"
+                      title="Remove watched place"
+                      class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-rose-900/70 text-slate-400 hover:text-rose-200 text-xs"
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                }
+              }
+            </div>
+          </aside>
+        </div>
+      }
+
       <!-- Report Incident Modal -->
       @if (isReportModalOpen()) {
         <app-report-incident
@@ -650,8 +827,11 @@ export class LiveMapComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   public readonly signalrService = inject(SignalRService);
   public readonly geoService = inject(GeolocationService);
+  public readonly watchlistService = inject(WatchlistService);
 
   private map: L.Map | null = null;
+  private baseTileLayer: L.TileLayer | null = null;
+  private radarTileLayer: L.TileLayer | null = null;
   private markersLayer: MarkerClusterGroup | null = null;
 
   public readonly selectedVehicle = signal<VehicleType>('All');
@@ -660,6 +840,13 @@ export class LiveMapComponent implements OnInit {
   public readonly isReportModalOpen = signal<boolean>(false);
   public readonly isHotlinesOpen = signal<boolean>(false);
   public readonly isFeedDrawerOpen = signal<boolean>(false);
+  public readonly isPlacesDrawerOpen = signal<boolean>(false);
+  public readonly newPlaceLabel = signal<string>('');
+  public readonly newPlaceRadius = signal<number>(3000);
+  public readonly radarEnabled = signal<boolean>(false);
+  public readonly mapStyle = signal<'Street' | 'Dark' | 'Terrain'>('Street');
+  public readonly isOffline = signal<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
+  public readonly incidentSummary = signal<IncidentSummary | null>(null);
   public readonly feedTab = signal<'alerts' | 'sources'>('alerts');
   public readonly feedSourceFilter = signal<SourceTier | 'All'>('All');
   public readonly officialFeed = signal<FloodReport[]>([]);
@@ -696,6 +883,18 @@ export class LiveMapComponent implements OnInit {
   ];
 
   ngOnInit(): void {
+    // Track browser online/offline state for PWA offline indicator
+    if (typeof window !== 'undefined') {
+      const onOnline = () => this.isOffline.set(false);
+      const onOffline = () => this.isOffline.set(true);
+      window.addEventListener('online', onOnline);
+      window.addEventListener('offline', onOffline);
+      this.destroyRef.onDestroy(() => {
+        window.removeEventListener('online', onOnline);
+        window.removeEventListener('offline', onOffline);
+      });
+    }
+
     // Restore saved browser notification preference if permission is still granted
     if (typeof window !== 'undefined' && 'Notification' in window) {
       const saved = localStorage.getItem('bahaguard_alerts_enabled') === 'true';
@@ -709,7 +908,12 @@ export class LiveMapComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((report) => {
         this.handleLiveReportPushed(report);
-        if (report.sourceTier === 'OfficialAgency') {
+        this.loadIncidentSummary();
+
+        const matchedPlaces = this.watchlistService.findMatchingPlaces(report.latitude, report.longitude);
+        if (matchedPlaces.length > 0) {
+          this.sendBrowserNotification(report, `Watchlist Alert near ${matchedPlaces[0].label}`);
+        } else if (report.sourceTier === 'OfficialAgency') {
           this.sendBrowserNotification(report, 'Official Agency Alert');
         }
       });
@@ -727,6 +931,7 @@ export class LiveMapComponent implements OnInit {
     this.initMap();
     this.loadNearbyReports();
     this.loadTrendingHotspots();
+    this.loadIncidentSummary();
 
     // Support shareable deep-links (?incident=<id>)
     const incidentId = this.route.snapshot.queryParamMap.get('incident');
@@ -753,11 +958,7 @@ export class LiveMapComponent implements OnInit {
     // Add Zoom Control at bottom left so it doesn't overlap bottom right FABs
     L.control.zoom({ position: 'bottomleft' }).addTo(this.map);
 
-    // Free OpenStreetMap Tile Layer for Metro Manila
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors • BahaGuard AI'
-    }).addTo(this.map);
+    this.applyBaseTileLayer('Street');
 
     this.markersLayer = new MarkerClusterGroup({
       maxClusterRadius: 45,
@@ -769,6 +970,117 @@ export class LiveMapComponent implements OnInit {
 
     // Commuter current GPS blue marker
     this.addCommuterGpsMarker(coords.lat, coords.lng);
+  }
+
+  private applyBaseTileLayer(style: 'Street' | 'Dark' | 'Terrain'): void {
+    if (!this.map) return;
+    if (this.baseTileLayer) {
+      this.map.removeLayer(this.baseTileLayer);
+    }
+
+    const config =
+      style === 'Dark'
+        ? {
+            url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+            attribution: '© OpenStreetMap contributors © CARTO'
+          }
+        : style === 'Terrain'
+          ? {
+              url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+              attribution: '© OpenStreetMap contributors, SRTM | OpenTopoMap'
+            }
+          : {
+              url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+              attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors • BahaGuard AI'
+            };
+
+    this.baseTileLayer = L.tileLayer(config.url, {
+      maxZoom: style === 'Terrain' ? 17 : 19,
+      attribution: config.attribution
+    }).addTo(this.map);
+    this.baseTileLayer.bringToBack();
+  }
+
+  public cycleMapStyle(): void {
+    const order: ('Street' | 'Dark' | 'Terrain')[] = ['Street', 'Dark', 'Terrain'];
+    const next = order[(order.indexOf(this.mapStyle()) + 1) % order.length];
+    this.mapStyle.set(next);
+    this.applyBaseTileLayer(next);
+    this.showToast(`🗺️ Map style: ${next}`);
+  }
+
+  public toggleRainRadar(): void {
+    if (!this.map) return;
+
+    if (this.radarEnabled()) {
+      if (this.radarTileLayer) {
+        this.map.removeLayer(this.radarTileLayer);
+        this.radarTileLayer = null;
+      }
+      this.radarEnabled.set(false);
+      this.showToast('🌧️ Precipitation radar hidden');
+      return;
+    }
+
+    fetch('https://api.rainviewer.com/public/weather-maps.json')
+      .then((res) => res.json())
+      .then((data) => {
+        const frames = data?.radar?.past;
+        const latest = Array.isArray(frames) && frames.length > 0 ? frames[frames.length - 1] : null;
+        const host = data?.host || 'https://tilecache.rainviewer.com';
+        if (!latest?.path || !this.map) {
+          this.showToast('🌧️ Rain radar currently unavailable');
+          return;
+        }
+        this.radarTileLayer = L.tileLayer(`${host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png`, {
+          opacity: 0.55,
+          zIndex: 400,
+          attribution: 'Radar © RainViewer'
+        }).addTo(this.map);
+        this.radarEnabled.set(true);
+        this.showToast('🌧️ Live RainViewer radar enabled');
+      })
+      .catch(() => {
+        this.showToast('🌧️ Could not load RainViewer radar (check connection)');
+      });
+  }
+
+  public loadIncidentSummary(): void {
+    this.apiService
+      .getIncidentSummary()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (summary) => this.incidentSummary.set(summary),
+        error: () => { /* ignore non-critical summary fetch errors */ }
+      });
+  }
+
+  public saveCurrentMapCenter(): void {
+    const center = this.map ? this.map.getCenter() : this.geoService.currentCoords();
+    const label = this.newPlaceLabel().trim() || `Watched Area (${center.lat.toFixed(2)}, ${center.lng.toFixed(2)})`;
+    this.watchlistService.addPlace({
+      label,
+      city: 'Philippines',
+      latitude: center.lat,
+      longitude: center.lng,
+      radiusMeters: this.newPlaceRadius()
+    });
+    this.newPlaceLabel.set('');
+    this.showToast(`📌 Saved "${label}" to My Places`);
+  }
+
+  public flyToWatchedPlace(place: WatchedPlace): void {
+    this.isPlacesDrawerOpen.set(false);
+    this.geoService.selectPreset({
+      name: place.label,
+      lat: place.latitude,
+      lng: place.longitude,
+      district: place.city
+    });
+    if (this.map) {
+      this.map.flyTo([place.latitude, place.longitude], 14, { duration: 1.0 });
+    }
+    this.loadNearbyReports();
   }
 
   private addCommuterGpsMarker(lat: number, lng: number): void {
