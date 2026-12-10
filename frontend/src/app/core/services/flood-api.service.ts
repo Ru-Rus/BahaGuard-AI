@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
@@ -7,10 +7,14 @@ import {
   ConfirmReportResponse,
   CreateReportRequest,
   FloodReport,
+  IncidentSummary,
   LocationSearchResult,
   NearbyReportsQuery,
   NewsIngestionResult,
   PropertyAuditResponse,
+  RouteCheckRequest,
+  RouteCheckResponse,
+  SystemHealthTelemetry,
   TrustedSource
 } from '../models/flood-report.model';
 
@@ -90,8 +94,18 @@ export class FloodApiService {
     return this.http.get<PropertyAuditResponse>(`${this.baseUrl}/property-audit`, { params });
   }
 
-  ingestNewsAlerts(): Observable<NewsIngestionResult> {
-    return this.http.post<NewsIngestionResult>(`${this.baseUrl}/newsalerts/ingest`, {});
+  ingestNewsAlerts(adminKey?: string): Observable<NewsIngestionResult> {
+    const headers = adminKey ? new HttpHeaders({ 'X-Admin-Key': adminKey }) : undefined;
+    return this.http.post<NewsIngestionResult>(`${this.baseUrl}/newsalerts/ingest`, {}, { headers });
+  }
+
+  ingestDirectAlert(rawText: string, source: string, adminKey?: string): Observable<FloodReport> {
+    const headers = adminKey ? new HttpHeaders({ 'X-Admin-Key': adminKey }) : undefined;
+    return this.http.post<FloodReport>(
+      `${this.baseUrl}/newsalerts/ingest-text`,
+      { rawText, source },
+      { headers }
+    );
   }
 
   getRecentOfficialAlerts(limit: number = 20, hazardType?: string, sourceTier?: string): Observable<FloodReport[]> {
@@ -125,5 +139,28 @@ export class FloodApiService {
       .set('q', query)
       .set('limit', limit.toString());
     return this.http.get<LocationSearchResult[]>(`${this.baseUrl}/locations/search`, { params });
+  }
+
+  getIncidentSummary(): Observable<IncidentSummary> {
+    return this.http.get<IncidentSummary>(`${this.baseUrl}/incidents/summary`);
+  }
+
+  checkRoute(request: RouteCheckRequest): Observable<RouteCheckResponse> {
+    return this.http.post<RouteCheckResponse>(`${this.baseUrl}/routes/check`, request);
+  }
+
+  getSystemHealth(): Observable<SystemHealthTelemetry> {
+    return this.http.get<SystemHealthTelemetry>(`${this.baseUrl}/health`);
+  }
+
+  getActiveReportsAdmin(adminKey: string, limit: number = 100): Observable<FloodReport[]> {
+    const headers = new HttpHeaders({ 'X-Admin-Key': adminKey });
+    const params = new HttpParams().set('limit', limit.toString());
+    return this.http.get<FloodReport[]>(`${this.baseUrl}/reports/active`, { headers, params });
+  }
+
+  dismissReportAdmin(id: string, adminKey: string): Observable<ConfirmReportResponse> {
+    const headers = new HttpHeaders({ 'X-Admin-Key': adminKey });
+    return this.http.post<ConfirmReportResponse>(`${this.baseUrl}/reports/${id}/dismiss`, {}, { headers });
   }
 }

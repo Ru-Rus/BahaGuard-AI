@@ -28,4 +28,19 @@ public interface IFloodReportService
         string? hazardType = null,
         string? city = null,
         CancellationToken cancellationToken = default);
+
+    Task<IncidentSummaryDto> GetIncidentSummaryAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<RouteCheckResponseDto> CheckRouteHazardsAsync(
+        RouteCheckRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<FloodReportResponseDto>> GetActiveReportsAsync(
+        int limit = 100,
+        CancellationToken cancellationToken = default);
+
+    Task<ConfirmReportResponseDto> DismissReportAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
 }

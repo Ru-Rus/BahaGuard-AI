@@ -243,6 +243,268 @@ public class FloodReportService(
         return trendingReports.Select(r => MapToDto(r, distanceMeters: null)).ToList();
     }
 
+    public async Task<IncidentSummaryDto> GetIncidentSummaryAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        var active = await dbContext.FloodReports
+            .AsNoTracking()
+            .Where(r => r.Status == "Active" && r.ExpiresAt > now)
+            .Select(r => new
+            {
+                r.HazardType,
+                r.SourceTier,
+                r.IsTrending,
+                r.SeverityLevel
+            })
+            .ToListAsync(cancellationToken);
+
+        var byHazard = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Flood"] = 0,
+            ["Fire"] = 0,
+            ["Landslide"] = 0,
+            ["Earthquake"] = 0,
+            ["Roadblock"] = 0
+        };
+
+        var byTier = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["OfficialAgency"] = 0,
+            ["AccreditedNews"] = 0,
+            ["CitizenReport"] = 0
+        };
+
+        var trendingCount = 0;
+        var criticalCount = 0;
+
+        foreach (var item in active)
+        {
+            var hazard = FloodReport.NormalizeHazardType(item.HazardType);
+            byHazard[hazard] = byHazard.GetValueOrDefault(hazard) + 1;
+
+            var tier = string.IsNullOrWhiteSpace(item.SourceTier) ? "CitizenReport" : item.SourceTier;
+            byTier[tier] = byTier.GetValueOrDefault(tier) + 1;
+
+            if (item.IsTrending) trendingCount++;
+            if (string.Equals(item.SeverityLevel, "Critical", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(item.SeverityLevel, "High", StringComparison.OrdinalIgnoreCase))
+            {
+                criticalCount++;
+            }
+        }
+
+        return new IncidentSummaryDto(
+            TotalActive: active.Count,
+            TrendingCount: trendingCount,
+            CriticalCount: criticalCount,
+            ByHazardType: byHazard,
+            BySourceTier: byTier,
+            GeneratedAtUtc: now);
+    }
+
+    public async Task<RouteCheckResponseDto> CheckRouteHazardsAsync(
+        RouteCheckRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var bufferMeters = Math.Clamp(request.BufferMeters, 100.0, 5000.0);
+        var vehicle = string.IsNullOrWhiteSpace(request.VehicleType) ? "Sedan" : request.VehicleType.Trim();
+
+        var activeReports = await dbContext.FloodReports
+            .AsNoTracking()
+            .Where(r => r.Status == "Active" && r.ExpiresAt > now)
+            .ToListAsync(cancellationToken);
+
+        var routeDistanceMeters = CalculateHaversineMeters(
+            request.StartLatitude, request.StartLongitude,
+            request.EndLatitude, request.EndLongitude);
+
+        var matches = new List<RouteHazardMatchDto>();
+
+        foreach (var report in activeReports)
+        {
+            var distanceToSegment = DistancePointToSegmentMeters(
+                report.Coordinates.Y, report.Coordinates.X,
+                request.StartLatitude, request.StartLongitude,
+                request.EndLatitude, request.EndLongitude);
+
+            if (distanceToSegment > bufferMeters)
+            {
+                continue;
+            }
+
+            var (isBlocking, reason) = EvaluateRouteHazard(report, vehicle);
+            matches.Add(new RouteHazardMatchDto(
+                Report: MapToDto(report, Math.Round(distanceToSegment, 1)),
+                DistanceToRouteMeters: Math.Round(distanceToSegment, 1),
+                IsBlocking: isBlocking,
+                Reason: reason));
+        }
+
+        var ordered = matches
+            .OrderByDescending(m => m.IsBlocking)
+            .ThenBy(m => m.DistanceToRouteMeters)
+            .ToList();
+
+        var blockingCount = ordered.Count(m => m.IsBlocking);
+        var riskLevel = blockingCount > 0 ? "Avoid" : ordered.Count > 0 ? "Caution" : "Safe";
+        var isSafe = blockingCount == 0;
+
+        var summary = riskLevel switch
+        {
+            "Avoid" => $"{blockingCount} blocking hazard(s) detected along your corridor for {vehicle}. Consider rerouting.",
+            "Caution" => $"{ordered.Count} active hazard(s) detected near your route. Proceed with caution.",
+            _ => $"No active hazards detected within {Math.Round(bufferMeters)}m of your corridor."
+        };
+
+        return new RouteCheckResponseDto(
+            IsSafe: isSafe,
+            RiskLevel: riskLevel,
+            Summary: summary,
+            RouteDistanceKm: Math.Round(routeDistanceMeters / 1000.0, 2),
+            BufferMeters: bufferMeters,
+            TotalHazardsOnRoute: ordered.Count,
+            BlockingHazardsCount: blockingCount,
+            Hazards: ordered);
+    }
+
+    public async Task<IReadOnlyList<FloodReportResponseDto>> GetActiveReportsAsync(
+        int limit = 100,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var effectiveLimit = Math.Clamp(limit, 1, 200);
+
+        var reports = await dbContext.FloodReports
+            .AsNoTracking()
+            .Where(r => r.Status == "Active" && r.ExpiresAt > now)
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(effectiveLimit)
+            .ToListAsync(cancellationToken);
+
+        return reports.Select(r => MapToDto(r, distanceMeters: null)).ToList();
+    }
+
+    public async Task<ConfirmReportResponseDto> DismissReportAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        var report = await dbContext.FloodReports
+            .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+
+        if (report == null)
+        {
+            throw new KeyNotFoundException($"Incident report with ID '{id}' was not found.");
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        report.Status = "Dismissed";
+        report.IsTrending = false;
+        report.TrendScore = 0m;
+        report.ExpiresAt = now;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        logger.LogInformation("Report {ReportId} dismissed by administrator.", id);
+
+        return new ConfirmReportResponseDto(
+            ReportId: report.Id,
+            Status: report.Status,
+            ExpiresAt: report.ExpiresAt,
+            Message: "Report dismissed and removed from active map.");
+    }
+
+    private static (bool IsBlocking, string Reason) EvaluateRouteHazard(FloodReport report, string vehicle)
+    {
+        if (report.IsRoadBlocked)
+        {
+            return (true, $"{report.HazardType} reported with road closure/obstruction.");
+        }
+
+        return report.HazardType switch
+        {
+            "Fire" => (true, string.IsNullOrWhiteSpace(report.FireAlarmLevel)
+                ? "Active fire incident near corridor."
+                : $"Active fire ({report.FireAlarmLevel}) near corridor."),
+            "Landslide" => (true, "Active landslide hazard reported along corridor."),
+            "Roadblock" => (true, "Roadblock or fallen tree obstruction reported."),
+            "Earthquake" => report.Magnitude is >= 4.5 ||
+                string.Equals(report.SeverityLevel, "High", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(report.SeverityLevel, "Critical", StringComparison.OrdinalIgnoreCase)
+                ? (true, $"Significant seismic event (M{report.Magnitude?.ToString("0.0") ?? "4.5+"}) near corridor.")
+                : (false, "Minor seismic report logged nearby."),
+            _ => EvaluateFloodPassability(report, vehicle)
+        };
+    }
+
+    private static (bool IsBlocking, string Reason) EvaluateFloodPassability(FloodReport report, string vehicle)
+    {
+        var v = vehicle.ToLowerInvariant();
+        if (v.Contains("motor") && !report.PassableMotorcycle)
+        {
+            return (true, $"Not passable to motorcycles ({report.DepthCategory}, ~{report.EstimatedDepthInches} in).");
+        }
+        if ((v.Contains("sedan") || v == "car") && !report.PassableSedan)
+        {
+            return (true, $"Not passable to sedans ({report.DepthCategory}, ~{report.EstimatedDepthInches} in).");
+        }
+        if ((v.Contains("suv") || v.Contains("jeep")) && !report.PassableSuvJeepney)
+        {
+            return (true, $"Not passable to SUVs/Jeepneys ({report.DepthCategory}, ~{report.EstimatedDepthInches} in).");
+        }
+        if (v.Contains("truck") && report.EstimatedDepthInches >= 36)
+        {
+            return (true, $"Deep floodwaters (~{report.EstimatedDepthInches} in) hazardous even for trucks.");
+        }
+
+        return (false, $"Passable with caution for {vehicle} ({report.DepthCategory}, ~{report.EstimatedDepthInches} in).");
+    }
+
+    private static double CalculateHaversineMeters(double lat1, double lon1, double lat2, double lon2)
+    {
+        const double earthRadius = 6371000.0;
+        var dLat = (lat2 - lat1) * Math.PI / 180.0;
+        var dLon = (lon2 - lon1) * Math.PI / 180.0;
+        var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
+                Math.Cos(lat1 * Math.PI / 180.0) * Math.Cos(lat2 * Math.PI / 180.0) *
+                Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+        var c = 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
+        return earthRadius * c;
+    }
+
+    private static double DistancePointToSegmentMeters(
+        double pLat, double pLng,
+        double aLat, double aLng,
+        double bLat, double bLng)
+    {
+        const double metersPerDegLat = 111320.0;
+        var refLatRad = ((aLat + bLat) / 2.0) * Math.PI / 180.0;
+        var metersPerDegLng = metersPerDegLat * Math.Cos(refLatRad);
+
+        var ax = aLng * metersPerDegLng;
+        var ay = aLat * metersPerDegLat;
+        var bx = bLng * metersPerDegLng;
+        var by = bLat * metersPerDegLat;
+        var px = pLng * metersPerDegLng;
+        var py = pLat * metersPerDegLat;
+
+        var dx = bx - ax;
+        var dy = by - ay;
+        var lenSq = dx * dx + dy * dy;
+
+        if (lenSq < 1e-6)
+        {
+            return double.Hypot(px - ax, py - ay);
+        }
+
+        var t = Math.Clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0.0, 1.0);
+        var projX = ax + t * dx;
+        var projY = ay + t * dy;
+
+        return double.Hypot(px - projX, py - projY);
+    }
+
     private static FloodReportResponseDto MapToDto(FloodReport report, double? distanceMeters)
     {
         return new FloodReportResponseDto(

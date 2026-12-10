@@ -157,3 +157,65 @@ export interface NewsIngestionResult {
   itemsSkippedAlreadyIngested?: number;
 }
 
+export interface IncidentSummary {
+  totalActive: number;
+  trendingCount: number;
+  criticalCount: number;
+  byHazardType: Record<string, number>;
+  bySourceTier: Record<string, number>;
+  generatedAtUtc: string;
+}
+
+export interface RouteCheckRequest {
+  startLatitude: number;
+  startLongitude: number;
+  endLatitude: number;
+  endLongitude: number;
+  vehicleType?: string;
+  bufferMeters?: number;
+}
+
+export interface RouteHazardMatch {
+  report: FloodReport;
+  distanceToRouteMeters: number;
+  isBlocking: boolean;
+  reason: string;
+}
+
+export interface RouteCheckResponse {
+  isSafe: boolean;
+  riskLevel: 'Safe' | 'Caution' | 'Avoid';
+  summary: string;
+  routeDistanceKm: number;
+  bufferMeters: number;
+  totalHazardsOnRoute: number;
+  blockingHazardsCount: number;
+  hazards: RouteHazardMatch[];
+}
+
+export interface WatchedPlace {
+  id: string;
+  label: string;
+  city: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+}
+
+export interface SystemHealthTelemetry {
+  status: string;
+  service: string;
+  timestamp: string;
+  database?: {
+    connected: boolean;
+    activeReports: number;
+    lastIngestedAt?: string | null;
+  };
+  gemini?: {
+    configured: boolean;
+    model?: string;
+  };
+  adminAuthConfigured?: boolean;
+}
+
+

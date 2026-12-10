@@ -13,7 +13,23 @@ export const routes: Routes = [
       import('./features/property-auditor/property-auditor.component').then(
         (m) => m.PropertyAuditorComponent
       ),
-    title: 'BahaGuard AI - Property Flood-Risk Auditor'
+    title: 'BahaGuard AI - Multi-Hazard Property Risk Auditor'
+  },
+  {
+    path: 'route-check',
+    loadComponent: () =>
+      import('./features/route-checker/route-checker.component').then(
+        (m) => m.RouteCheckerComponent
+      ),
+    title: 'BahaGuard AI - Commuter Safe Route Checker'
+  },
+  {
+    path: 'admin',
+    loadComponent: () =>
+      import('./features/admin-console/admin-console.component').then(
+        (m) => m.AdminConsoleComponent
+      ),
+    title: 'BahaGuard AI - Admin & Operations Console'
   },
   {
     path: '**',
