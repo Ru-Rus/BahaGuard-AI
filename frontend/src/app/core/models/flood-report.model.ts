@@ -166,6 +166,11 @@ export interface IncidentSummary {
   generatedAtUtc: string;
 }
 
+export interface RouteCoordinate {
+  latitude: number;
+  longitude: number;
+}
+
 export interface RouteCheckRequest {
   startLatitude: number;
   startLongitude: number;
@@ -173,6 +178,22 @@ export interface RouteCheckRequest {
   endLongitude: number;
   vehicleType?: string;
   bufferMeters?: number;
+  waypoints?: RouteCoordinate[];
+}
+
+export interface EvacuationCenter {
+  id: string;
+  name: string;
+  city: string;
+  region: string;
+  type: string;
+  latitude: number;
+  longitude: number;
+  capacity: number;
+  contactNumber: string;
+  distanceMeters: number;
+  isHazardFree: boolean;
+  nearbyHazardCount: number;
 }
 
 export interface RouteHazardMatch {

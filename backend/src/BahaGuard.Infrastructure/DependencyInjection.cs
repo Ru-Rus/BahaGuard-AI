@@ -74,6 +74,16 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(8);
         });
 
+        // Nationwide Evacuation Centers & Nearest Safe Shelter Service
+        services.AddScoped<IEvacuationCenterService, BahaGuard.Application.Services.EvacuationCenterService>();
+
+        // Outbound Disaster Alert Webhooks (Discord / Telegram)
+        services.Configure<AlertWebhookOptions>(configuration.GetSection(AlertWebhookOptions.SectionName));
+        services.AddHttpClient<IAlertWebhookService, AlertWebhookService>((sp, client) =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+
         // Hosted Background Workers
         services.AddHostedService<ReportExpirationWorker>();
         services.AddHostedService<NewsAlertIngestionWorker>();

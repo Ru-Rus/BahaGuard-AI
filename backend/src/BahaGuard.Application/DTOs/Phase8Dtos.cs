@@ -17,7 +17,8 @@ public record RouteCheckRequestDto(
     [Range(-90.0, 90.0)] double EndLatitude,
     [Range(-180.0, 180.0)] double EndLongitude,
     string? VehicleType = "Sedan",
-    [Range(100.0, 5000.0)] double BufferMeters = 500.0
+    [Range(100.0, 5000.0)] double BufferMeters = 500.0,
+    IReadOnlyList<RouteCoordinateDto>? Waypoints = null
 );
 
 public record RouteHazardMatchDto(

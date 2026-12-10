@@ -16,7 +16,8 @@ public class ReportsController(
     IFloodReportService floodReportService,
     IHubContext<FloodAlertHub, IFloodAlertClient> hubContext,
     IWebHostEnvironment environment,
-    ILogger<ReportsController> logger) : ControllerBase
+    ILogger<ReportsController> logger,
+    IAlertWebhookService? alertWebhookService = null) : ControllerBase
 {
     private static readonly HashSet<string> AllowedImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -299,6 +300,10 @@ public class ReportsController(
                 if (updated is { IsTrending: true })
                 {
                     await hubContext.Clients.All.ReceiveTrendingAlert(updated);
+                    if (alertWebhookService != null)
+                    {
+                        await alertWebhookService.NotifyIncidentAsync(updated, "Trending Hotspot Alert", cancellationToken);
+                    }
                 }
             }
 
