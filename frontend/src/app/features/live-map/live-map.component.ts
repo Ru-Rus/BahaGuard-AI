@@ -11,7 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import * as L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
-import { EvacuationCenter, FloodReport, HazardType, IncidentSummary, LocationSearchResult, SourceTier, TrustedSource, VehicleType, WatchedPlace } from '../../core/models/flood-report.model';
+import { EvacuationCenter, FloodReport, HazardType, IncidentSummary, LocationSearchResult, SeismicEvent, SourceTier, TrustedSource, VehicleType, WatchedPlace } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
 import { GeolocationService, LandmarkPreset } from '../../core/services/geolocation.service';
 import { SignalRService } from '../../core/services/signalr.service';
@@ -109,123 +109,25 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
             <span class="hidden lg:inline">Hotlines</span>
           </button>
 
-          <!-- News Alert Sync Button -->
+          <!-- Family Safety Check-In / SOS Button -->
           <button
-            (click)="triggerNewsIngest()"
-            [disabled]="isIngestingNews()"
-            title="Ingest latest accredited PH disaster news & official agency feeds"
-            class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-cyan-300 font-medium text-xs border border-slate-700/80 transition shadow-sm active:scale-95 disabled:opacity-50"
+            (click)="openSosModal()"
+            title="Share your safety status or SOS location with family"
+            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 font-semibold text-xs border border-emerald-500/35 transition shadow-sm active:scale-95"
           >
-            <span [class.animate-spin]="isIngestingNews()">📡</span>
-            <span class="hidden lg:inline">{{ isIngestingNews() ? 'Syncing...' : 'Sync' }}</span>
+            <span>🆘</span>
+            <span class="hidden lg:inline">Check-In</span>
           </button>
 
-          <!-- Live Weather Radar Toggle -->
+          <!-- Mobile-First Tools & Layers Drawer Button -->
           <button
-            (click)="toggleRainRadar()"
-            [title]="radarEnabled() ? 'Hide RainViewer precipitation radar' : 'Overlay live RainViewer precipitation radar'"
-            [class]="radarEnabled()
-              ? 'bg-sky-500/25 text-sky-300 border-sky-400/50'
-              : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border-slate-700/80'"
-            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl font-semibold text-xs border transition shadow-sm active:scale-95"
+            (click)="isToolsMenuOpen.set(true)"
+            title="Map Layers (Radar, Shelters, Quakes), Safe Route, Analytics, Watchlist & Go-Bag"
+            class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-600/80 transition shadow-sm active:scale-95"
           >
-            <span>🌧️</span>
-            <span class="hidden 2xl:inline">{{ radarEnabled() ? 'Radar On' : 'Radar' }}</span>
+            <span>☰</span>
+            <span class="hidden sm:inline">Tools</span>
           </button>
-
-          <!-- Evacuation Shelters Layer Toggle -->
-          <button
-            (click)="toggleSheltersLayer()"
-            [title]="sheltersEnabled() ? 'Hide evacuation centers' : 'Show nearby PH evacuation shelters & hazard safety'"
-            [class]="sheltersEnabled()
-              ? 'bg-emerald-500/25 text-emerald-300 border-emerald-400/50'
-              : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border-slate-700/80'"
-            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl font-semibold text-xs border transition shadow-sm active:scale-95"
-          >
-            <span>🏥</span>
-            <span class="hidden 2xl:inline">{{ sheltersEnabled() ? 'Shelters On' : 'Shelters' }}</span>
-          </button>
-
-          <!-- Map Style Switcher -->
-          <button
-            (click)="cycleMapStyle()"
-            title="Switch basemap style (Street / Dark / Terrain)"
-            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 font-semibold text-xs border border-slate-700/80 transition shadow-sm active:scale-95"
-          >
-            <span>🗺️</span>
-            <span class="hidden 2xl:inline">{{ mapStyle() }}</span>
-          </button>
-
-          <!-- My Places (Watchlist) Drawer Button -->
-          <button
-            (click)="isPlacesDrawerOpen.set(true)"
-            title="Saved Watchlist Places (Home, Work, Family)"
-            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-amber-300 font-semibold text-xs border border-amber-500/35 transition shadow-sm active:scale-95"
-          >
-            <span>📌</span>
-            <span class="hidden xl:inline">Places</span>
-            @if (watchlistService.places().length > 0) {
-              <span class="px-1.5 py-0.2 rounded-full bg-amber-500/25 text-[10px] font-bold">{{ watchlistService.places().length }}</span>
-            }
-          </button>
-
-          <!-- Safe Route Checker Link -->
-          <a
-            routerLink="/route-check"
-            title="Check Start -> Destination route for active hazards"
-            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-emerald-300 font-semibold text-xs border border-emerald-500/35 transition shadow-sm active:scale-95"
-          >
-            <span>🛣️</span>
-            <span class="hidden xl:inline">Route</span>
-          </a>
-
-          <!-- Analytics & Open Data Link -->
-          <a
-            routerLink="/analytics"
-            title="Nationwide Incident Analytics & Open Data Exports"
-            class="hidden lg:flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-indigo-300 font-semibold text-xs border border-indigo-500/35 transition shadow-sm active:scale-95"
-          >
-            <span>📊</span>
-            <span class="hidden 2xl:inline">{{ i18n.t('analytics') }}</span>
-          </a>
-
-          <!-- Offline Go-Bag & Preparedness Checklist Button -->
-          <button
-            (click)="isGoBagOpen.set(true)"
-            title="Offline PH Disaster Go-Bag & Readiness Checklist"
-            class="flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-emerald-300 font-semibold text-xs border border-emerald-500/35 transition shadow-sm active:scale-95"
-          >
-            <span>🎒</span>
-            <span class="hidden 2xl:inline">{{ i18n.t('goBag') }}</span>
-          </button>
-
-          <!-- Bilingual EN / FIL Toggle -->
-          <button
-            (click)="i18n.toggle()"
-            title="Switch between English and Filipino"
-            class="px-2 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 font-bold text-[11px] border border-slate-700/80 transition shadow-sm active:scale-95"
-          >
-            {{ i18n.lang() === 'en' ? 'EN' : 'FIL' }}
-          </button>
-
-          <!-- Property Auditor Link -->
-          <a
-            routerLink="/audit"
-            title="Multi-Hazard Property Risk Auditor"
-            class="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white font-medium text-xs border border-slate-700/80 transition shadow-sm active:scale-95"
-          >
-            <span>🏠</span>
-            <span class="hidden xl:inline">{{ i18n.t('auditor') }}</span>
-          </a>
-
-          <!-- Admin & Operations Console Link -->
-          <a
-            routerLink="/admin"
-            title="Admin & Operations Console"
-            class="hidden md:flex items-center gap-1 px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white font-medium text-xs border border-slate-700/80 transition shadow-sm active:scale-95"
-          >
-            <span>⚙️</span>
-          </a>
 
           <!-- Desktop Report Incident Button -->
           <button
@@ -915,6 +817,236 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
         </div>
       }
 
+      <!-- Mobile-First Tools & Map Layers Slide-Over Menu -->
+      @if (isToolsMenuOpen()) {
+        <div
+          class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex justify-end"
+          (click)="isToolsMenuOpen.set(false)"
+        >
+          <aside
+            class="w-full max-w-xs h-full bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col overflow-y-auto"
+            (click)="$event.stopPropagation()"
+          >
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 class="text-sm font-extrabold text-white">☰ Map Layers &amp; Tools</h2>
+                <p class="text-[11px] text-slate-400">One-tap emergency &amp; navigation tools</p>
+              </div>
+              <button
+                type="button"
+                (click)="isToolsMenuOpen.set(false)"
+                class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div class="p-4 space-y-5 text-xs">
+              <!-- Map Layers -->
+              <div class="space-y-2">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Map Overlays</div>
+                <div class="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    (click)="toggleRainRadar()"
+                    [class]="radarEnabled() ? 'bg-sky-600/30 border-sky-400 text-sky-200' : 'bg-slate-800 border-slate-700 text-slate-200'"
+                    class="p-2.5 rounded-xl border font-semibold text-left"
+                  >
+                    🌧️ {{ radarEnabled() ? 'Radar On' : 'Rain Radar' }}
+                  </button>
+                  <button
+                    type="button"
+                    (click)="toggleSheltersLayer()"
+                    [class]="sheltersEnabled() ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200' : 'bg-slate-800 border-slate-700 text-slate-200'"
+                    class="p-2.5 rounded-xl border font-semibold text-left"
+                  >
+                    🏥 {{ sheltersEnabled() ? 'Shelters On' : 'Shelters' }}
+                  </button>
+                  <button
+                    type="button"
+                    (click)="toggleQuakesLayer()"
+                    [class]="quakesEnabled() ? 'bg-purple-600/30 border-purple-400 text-purple-200' : 'bg-slate-800 border-slate-700 text-slate-200'"
+                    class="p-2.5 rounded-xl border font-semibold text-left"
+                  >
+                    🌋 {{ quakesEnabled() ? 'Quakes On' : 'Live Quakes' }}
+                  </button>
+                  <button
+                    type="button"
+                    (click)="cycleMapStyle()"
+                    class="p-2.5 rounded-xl border bg-slate-800 border-slate-700 text-slate-200 font-semibold text-left"
+                  >
+                    🗺️ {{ mapStyle() }}
+                  </button>
+                </div>
+              </div>
+
+              <!-- Emergency & Personal Tools -->
+              <div class="space-y-1.5">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Safety &amp; Personal</div>
+                <button
+                  type="button"
+                  (click)="isToolsMenuOpen.set(false); openSosModal()"
+                  class="w-full px-3 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 font-bold text-left"
+                >
+                  🆘 Family Safety Check-In / SOS
+                </button>
+                <button
+                  type="button"
+                  (click)="isToolsMenuOpen.set(false); isPlacesDrawerOpen.set(true)"
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-200 font-semibold text-left flex justify-between"
+                >
+                  <span>📌 My Watchlist Places</span>
+                  <span class="text-slate-400">{{ watchlistService.places().length }}</span>
+                </button>
+                <button
+                  type="button"
+                  (click)="isToolsMenuOpen.set(false); isGoBagOpen.set(true)"
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-left"
+                >
+                  🎒 Offline Go-Bag Checklist
+                </button>
+                <button
+                  type="button"
+                  (click)="i18n.toggle()"
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-left flex justify-between"
+                >
+                  <span>🌐 Language / Wika</span>
+                  <span class="font-bold text-cyan-300">{{ i18n.lang() === 'en' ? 'English' : 'Filipino' }}</span>
+                </button>
+              </div>
+
+              <!-- Platform Pages -->
+              <div class="space-y-1.5">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Explore Platform</div>
+                <a
+                  routerLink="/route-check"
+                  (click)="isToolsMenuOpen.set(false)"
+                  class="block w-full px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 font-semibold"
+                >
+                  🛣️ Commuter Safe Route Checker
+                </a>
+                <a
+                  routerLink="/audit"
+                  (click)="isToolsMenuOpen.set(false)"
+                  class="block w-full px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 font-semibold"
+                >
+                  🏠 Multi-Hazard Property Auditor
+                </a>
+                <a
+                  routerLink="/analytics"
+                  (click)="isToolsMenuOpen.set(false)"
+                  class="block w-full px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-indigo-300 font-semibold"
+                >
+                  📊 Incident Analytics &amp; Open Data
+                </a>
+                <button
+                  type="button"
+                  (click)="triggerNewsIngest(); isToolsMenuOpen.set(false)"
+                  [disabled]="isIngestingNews()"
+                  class="w-full px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-left disabled:opacity-50"
+                >
+                  📡 {{ isIngestingNews() ? 'Syncing Feeds...' : 'Sync Accredited PH News Feeds' }}
+                </button>
+                <a
+                  routerLink="/admin"
+                  (click)="isToolsMenuOpen.set(false)"
+                  class="block w-full px-3 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-400 font-semibold"
+                >
+                  ⚙️ Admin &amp; Operations Console
+                </a>
+              </div>
+            </div>
+          </aside>
+        </div>
+      }
+
+      <!-- Family Safety Check-In & 1-Tap SOS Location Card Modal -->
+      @if (isSosModalOpen()) {
+        <div
+          class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          (click)="isSosModalOpen.set(false)"
+        >
+          <div
+            class="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden"
+            (click)="$event.stopPropagation()"
+          >
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 class="text-sm font-extrabold text-white">🆘 Family Safety Check-In &amp; SOS</h2>
+                <p class="text-[11px] text-slate-400">Share your GPS pin, status &amp; nearest safe shelter via Messenger/Viber/SMS</p>
+              </div>
+              <button
+                type="button"
+                (click)="isSosModalOpen.set(false)"
+                class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div class="p-4 space-y-3 text-xs">
+              <!-- Status Toggle -->
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  (click)="sosStatus.set('safe')"
+                  [class]="sosStatus() === 'safe' ? 'bg-emerald-600 text-white border-emerald-400' : 'bg-slate-800 text-slate-300 border-slate-700'"
+                  class="py-2.5 rounded-xl border font-bold"
+                >
+                  ✅ I'm Safe
+                </button>
+                <button
+                  type="button"
+                  (click)="sosStatus.set('help')"
+                  [class]="sosStatus() === 'help' ? 'bg-rose-600 text-white border-rose-400' : 'bg-slate-800 text-slate-300 border-slate-700'"
+                  class="py-2.5 rounded-xl border font-bold"
+                >
+                  🆘 Need Help
+                </button>
+              </div>
+
+              <input
+                type="text"
+                [value]="sosName()"
+                (input)="sosName.set($any($event.target).value)"
+                placeholder="Your name (optional, e.g. Juan)"
+                class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500"
+              />
+
+              <input
+                type="text"
+                [value]="sosNote()"
+                (input)="sosNote.set($any($event.target).value)"
+                placeholder="Short note (e.g. Safe on 2nd floor, phone battery 35%)"
+                class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white placeholder-slate-500"
+              />
+
+              <!-- Preview -->
+              <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-300 whitespace-pre-line font-mono max-h-40 overflow-y-auto">
+                {{ buildSosMessage() }}
+              </div>
+
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  (click)="shareSosStatus()"
+                  class="py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold"
+                >
+                  📤 1-Tap Share
+                </button>
+                <button
+                  type="button"
+                  (click)="copySosStatus()"
+                  class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold border border-slate-700"
+                >
+                  📋 Copy Message
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+
       <!-- Report Incident Modal -->
       @if (isReportModalOpen()) {
         <app-report-incident
@@ -941,6 +1073,7 @@ export class LiveMapComponent implements OnInit {
   private baseTileLayer: L.TileLayer | null = null;
   private radarTileLayer: L.TileLayer | null = null;
   private sheltersLayer: L.LayerGroup | null = null;
+  private quakesLayer: L.LayerGroup | null = null;
   private markersLayer: MarkerClusterGroup | null = null;
 
   public readonly selectedVehicle = signal<VehicleType>('All');
@@ -951,11 +1084,18 @@ export class LiveMapComponent implements OnInit {
   public readonly isFeedDrawerOpen = signal<boolean>(false);
   public readonly isPlacesDrawerOpen = signal<boolean>(false);
   public readonly isGoBagOpen = signal<boolean>(false);
+  public readonly isToolsMenuOpen = signal<boolean>(false);
+  public readonly isSosModalOpen = signal<boolean>(false);
   public readonly isEmbedMode = signal<boolean>(false);
   public readonly newPlaceLabel = signal<string>('');
   public readonly newPlaceRadius = signal<number>(3000);
   public readonly radarEnabled = signal<boolean>(false);
   public readonly sheltersEnabled = signal<boolean>(false);
+  public readonly quakesEnabled = signal<boolean>(false);
+  public readonly sosStatus = signal<'safe' | 'help'>('safe');
+  public readonly sosName = signal<string>('');
+  public readonly sosNote = signal<string>('');
+  public readonly sosNearestShelter = signal<EvacuationCenter | null>(null);
   public readonly mapStyle = signal<'Street' | 'Dark' | 'Terrain'>('Street');
   public readonly isOffline = signal<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
   public readonly incidentSummary = signal<IncidentSummary | null>(null);
@@ -1350,6 +1490,118 @@ export class LiveMapComponent implements OnInit {
     L.marker([lat, lng], { icon: gpsIcon, title: 'Your Current Location' })
       .addTo(this.map)
       .bindPopup('<b class="text-slate-900 text-xs">📍 Your GPS Location</b>');
+  }
+
+  public toggleQuakesLayer(): void {
+    if (!this.map) return;
+
+    if (this.quakesEnabled()) {
+      if (this.quakesLayer) {
+        this.map.removeLayer(this.quakesLayer);
+        this.quakesLayer = null;
+      }
+      this.quakesEnabled.set(false);
+      this.showToast('🌋 Live earthquake feed hidden');
+      return;
+    }
+
+    this.apiService
+      .getRecentEarthquakes(7, 3.0)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (quakes) => {
+          this.renderQuakeMarkers(quakes);
+          this.quakesEnabled.set(true);
+          this.showToast(`🌋 Showing ${quakes.length} recent PH earthquake(s) (7d, M3.0+)`);
+        },
+        error: () => this.showToast('🌋 Could not load live earthquake feed')
+      });
+  }
+
+  private renderQuakeMarkers(quakes: SeismicEvent[]): void {
+    if (!this.map) return;
+    if (this.quakesLayer) {
+      this.map.removeLayer(this.quakesLayer);
+    }
+
+    const group = L.layerGroup();
+    for (const q of quakes) {
+      const radius = Math.max(8, Math.min(24, q.magnitude * 3.5));
+      const color = q.magnitude >= 5.5 ? '#ef4444' : q.magnitude >= 4.5 ? '#f97316' : '#a855f7';
+
+      L.circleMarker([q.latitude, q.longitude], {
+        radius,
+        color: '#ffffff',
+        weight: 1.5,
+        fillColor: color,
+        fillOpacity: 0.7
+      })
+        .bindPopup(
+          `<div style="min-width:210px;padding:10px;font-size:12px;">
+            <div style="font-weight:800;font-size:13px;margin-bottom:2px;">🌋 M${q.magnitude.toFixed(1)} (${q.alertLevel})</div>
+            <div style="color:#cbd5e1;font-size:11px;margin-bottom:4px;">${q.place}</div>
+            <div style="color:#94a3b8;font-size:11px;margin-bottom:6px;">Depth: ${q.depthKm} km · ${new Date(q.occurredAtUtc).toLocaleString()}</div>
+            ${q.sourceUrl ? `<a href="${q.sourceUrl}" target="_blank" rel="noopener" style="color:#38bdf8;font-weight:700;text-decoration:underline;">View Seismic Details ↗</a>` : ''}
+          </div>`,
+          { className: 'flood-popup' }
+        )
+        .addTo(group);
+    }
+
+    this.quakesLayer = group.addTo(this.map);
+  }
+
+  public openSosModal(): void {
+    this.isSosModalOpen.set(true);
+    const coords = this.geoService.currentCoords();
+    this.apiService
+      .getNearestSafeEvacuationCenter(coords.lat, coords.lng)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (shelter) => this.sosNearestShelter.set(shelter),
+        error: () => this.sosNearestShelter.set(null)
+      });
+  }
+
+  public buildSosMessage(): string {
+    const coords = this.geoService.currentCoords();
+    const isHelp = this.sosStatus() === 'help';
+    const header = isHelp
+      ? '🆘 EMERGENCY SOS — NEED ASSISTANCE'
+      : '✅ SAFETY CHECK-IN — I AM SAFE';
+    const who = this.sosName().trim() ? `From: ${this.sosName().trim()}\n` : '';
+    const note = this.sosNote().trim() ? `Note: ${this.sosNote().trim()}\n` : '';
+    const mapsLink = `https://maps.google.com/?q=${coords.lat.toFixed(5)},${coords.lng.toFixed(5)}`;
+    const shelter = this.sosNearestShelter();
+    const shelterLine = shelter
+      ? `Nearest Safe Shelter: ${shelter.name} (${(shelter.distanceMeters / 1000).toFixed(1)} km)\n`
+      : '';
+    const hazardsLine = `Nearby Active Hazards: ${this.activeReports().length}\n`;
+
+    return `${header}\n${who}${note}GPS: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}\nMap: ${mapsLink}\n${shelterLine}${hazardsLine}Sent via BahaGuard AI`;
+  }
+
+  public shareSosStatus(): void {
+    const text = this.buildSosMessage();
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      navigator
+        .share({
+          title: this.sosStatus() === 'help' ? 'SOS Emergency Location' : 'Safety Check-In',
+          text
+        })
+        .catch(() => this.copySosStatus());
+      return;
+    }
+    this.copySosStatus();
+  }
+
+  public copySosStatus(): void {
+    const text = this.buildSosMessage();
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(() => {
+        this.showToast('📋 Safety check-in message copied!');
+      });
+    }
   }
 
   public recenterToGps(): void {

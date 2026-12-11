@@ -84,6 +84,12 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(10);
         });
 
+        // Live Philippine Seismic Feed Service (USGS GeoJSON PH Bounding Box)
+        services.AddHttpClient<ISeismicFeedService, SeismicFeedService>((sp, client) =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+
         // Hosted Background Workers
         services.AddHostedService<ReportExpirationWorker>();
         services.AddHostedService<NewsAlertIngestionWorker>();

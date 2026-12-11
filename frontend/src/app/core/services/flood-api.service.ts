@@ -16,6 +16,7 @@ import {
   PropertyAuditResponse,
   RouteCheckRequest,
   RouteCheckResponse,
+  SeismicEvent,
   SystemHealthTelemetry,
   TrustedSource
 } from '../models/flood-report.model';
@@ -200,5 +201,12 @@ export class FloodApiService {
   getCsvExportUrl(hazardType?: string): string {
     const query = hazardType && hazardType !== 'All' ? `?hazardType=${encodeURIComponent(hazardType)}` : '';
     return `${this.baseUrl}/incidents/export.csv${query}`;
+  }
+
+  getRecentEarthquakes(days: number = 7, minMagnitude: number = 3.0): Observable<SeismicEvent[]> {
+    const params = new HttpParams()
+      .set('days', days.toString())
+      .set('minMagnitude', minMagnitude.toString());
+    return this.http.get<SeismicEvent[]>(`${this.baseUrl}/seismic/recent`, { params });
   }
 }

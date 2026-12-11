@@ -267,5 +267,20 @@ export interface IncidentAnalytics {
   generatedAtUtc: string;
 }
 
+export interface SeismicEvent {
+  id: string;
+  title: string;
+  place: string;
+  magnitude: number;
+  depthKm: number;
+  latitude: number;
+  longitude: number;
+  occurredAtUtc: string;
+  source: string;
+  sourceUrl?: string;
+  alertLevel: string;
+}
+
+
 
 
