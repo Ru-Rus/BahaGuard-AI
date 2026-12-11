@@ -96,8 +96,14 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(10);
         });
 
-        // Community Relief & Shelter Assistance Board (thread-safe in-memory 24h store)
-        services.AddSingleton<IHelpBoardService, BahaGuard.Application.Services.HelpBoardService>();
+        // Community Relief & Shelter Assistance Board (SQL Server EF Core persisted)
+        services.AddScoped<IHelpBoardService, BahaGuard.Application.Services.HelpBoardService>();
+
+        // Official Philippine Disaster Advisory Feed (PAGASA / NDRRMC / PHIVOLCS / MMDA / BFP)
+        services.AddHttpClient<IOfficialAdvisoryService, OfficialAdvisoryService>((sp, client) =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(8);
+        });
 
         // Hosted Background Workers
         services.AddHostedService<ReportExpirationWorker>();

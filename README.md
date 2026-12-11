@@ -140,6 +140,10 @@ See [`.env.example`](./.env.example) for the complete template:
 | `POST` | `/api/routes/check` | Check a commuter route (OSRM polyline or direct corridor) for blocking hazards by vehicle type |
 | `GET` | `/api/evacuation-centers/nearby` | List nearby PH LGU & regional evacuation shelters with real-time 400m hazard safety checks |
 | `GET` | `/api/evacuation-centers/nearest-safe` | Locate the closest hazard-free evacuation shelter to user coordinates |
+| `GET` | `/api/seismic/recent` | Live recent Philippine earthquakes (`Lat 4.5..21.5, Lng 116.0..127.0`) from USGS GeoJSON (cached 5m) |
+| `GET` | `/api/weather/ph-status` | Live rainfall, wind & PAGASA-style warning levels across 6 PH regional hubs (cached 10m) |
+| `GET` | `/api/advisories/official` | Live official PH agency disaster advisories (PAGASA, NDRRMC, PHIVOLCS, MMDA, BFP, MGB) |
+| `GET/POST` | `/api/help-board` | SQL Server-persisted Community Relief & Rescue Board with live SignalR updates (`POST /{id}/resolve`, `DELETE /{id}`) |
 | `GET` | `/api/reports/{id}` | Retrieve a specific incident report by ID |
 | `POST` | `/api/reports/{id}/confirm` | Confirm (`Still Active`) or mark (`Receding`) an incident and recalculate trending score |
 | `GET` | `/api/reports/active` | Admin moderation list of active nationwide incidents (`X-Admin-Key`) |
@@ -151,13 +155,14 @@ See [`.env.example`](./.env.example) for the complete template:
 | `GET` | `/api/locations/search` | Search nationwide Philippine cities, highways, and barangays |
 | `GET` | `/api/property-audit` | Run a 5-hazard property & area risk audit for any Philippine address |
 | `GET` | `/api/health` | Operational liveness & readiness telemetry (DB, active reports, article cache, Gemini status) |
-| `WS` | `/hubs/flood-alerts` | SignalR hub pushing `ReceiveNewFloodReport`, `ReceiveReportStatusUpdate`, and `ReceiveTrendingAlert` |
+| `WS` | `/hubs/flood-alerts` | SignalR hub pushing `ReceiveNewFloodReport`, `ReceiveReportStatusUpdate`, `ReceiveTrendingAlert`, and `ReceiveHelpBoardUpdate` |
 
 ### Frontend Routes
-- `/` — Live Multi-Hazard Map (with RainViewer Radar, Basemap Switcher, Evacuation Shelters, My Places Watchlist, EN/FIL Toggle, Offline Go-Bag Checklist, and `/?embed=1` iframe mode)
+- `/` — Live Multi-Hazard Map (with RainViewer Radar, Basemap Switcher, Evacuation Shelters, Live Quakes, Hazard Density Halo, Time-Window Filter, Official PH Advisory Ticker, PH Weather Telemetry, Family SOS Check-In, My Places Watchlist, EN/FIL Toggle, Offline Go-Bag Checklist, and `/?embed=1` iframe mode)
 - `/route-check` — Commuter Safe Route Checker (OSRM Philippine road routing + vehicle passability scan)
-- `/audit` — Nationwide Multi-Hazard Property & Area Risk Auditor
-- `/analytics` — Nationwide Incident Analytics & Open Data Exports (GeoJSON, CSV, `<iframe>` embed)
+- `/audit` — Nationwide Multi-Hazard Property & Area Risk Auditor (with printable PDF export)
+- `/analytics` — Nationwide Incident Analytics & Open Data Exports (GeoJSON, CSV, printable DRRMO PDF report, `<iframe>` embed)
+- `/help-board` — Real-Time Community Relief, Rescue & Shelter Assistance Board
 - `/admin` — Admin & Operations Console (health telemetry, manual RSS/bulletin ingest, moderation)
 
 ---
@@ -172,7 +177,7 @@ dotnet test
 dotnet run --project src/BahaGuard.Api
 ```
 
-The backend test suite (`backend/tests/BahaGuard.UnitTests`) includes **76 unit and integration tests** covering domain entities, multi-hazard classification, trusted source allowlisting, SHA-256 article deduplication, trending velocity scoring, nationwide PH geocoding, property audits, evacuation shelters, OSRM multi-segment route checking, Discord/Telegram alert webhooks, analytics & open-data exports, magic-byte upload validation, and admin API security.
+The backend test suite (`backend/tests/BahaGuard.UnitTests`) includes **83 unit and integration tests** covering domain entities, multi-hazard classification, trusted source allowlisting, SHA-256 article deduplication, trending velocity scoring, nationwide PH geocoding, property audits, evacuation shelters, OSRM multi-segment route checking, Discord/Telegram alert webhooks, analytics & open-data exports, live PH seismic & weather telemetry, official agency advisories, SQL Server Help Board persistence, magic-byte upload validation, and end-to-end `WebApplicationFactory` API integration tests.
 
 ### Frontend (Angular 22)
 ```bash

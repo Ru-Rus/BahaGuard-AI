@@ -1,14 +1,12 @@
-using System.Collections.Concurrent;
 using BahaGuard.Application.DTOs;
 using BahaGuard.Application.Interfaces;
+using BahaGuard.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
 
 namespace BahaGuard.Application.Services;
 
-public class HelpBoardService : IHelpBoardService
+public class HelpBoardService(IBahaGuardDbContext dbContext) : IHelpBoardService
 {
-    private const int MaxEntries = 300;
-    private readonly ConcurrentDictionary<Guid, HelpRequestDto> _store = new();
-
     private static readonly HashSet<string> ValidCategories = new(StringComparer.OrdinalIgnoreCase)
     {
         "Needs Rescue",
@@ -24,36 +22,44 @@ public class HelpBoardService : IHelpBoardService
         "Normal"
     };
 
-    public IReadOnlyList<HelpRequestDto> GetActiveRequests(string? category = null, string? city = null)
+    public async Task<IReadOnlyList<HelpRequestDto>> GetActiveRequestsAsync(
+        string? category = null,
+        string? city = null,
+        CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
-        PruneExpired(now);
 
-        IEnumerable<HelpRequestDto> query = _store.Values
+        var query = dbContext.HelpBoardEntries
+            .AsNoTracking()
             .Where(r => r.Status == "Active" && r.ExpiresAtUtc > now);
 
         if (!string.IsNullOrWhiteSpace(category) && !category.Equals("All", StringComparison.OrdinalIgnoreCase))
         {
-            query = query.Where(r => r.Category.Equals(category.Trim(), StringComparison.OrdinalIgnoreCase));
+            var cat = category.Trim().ToLowerInvariant();
+            query = query.Where(r => r.Category.ToLower() == cat);
         }
 
         if (!string.IsNullOrWhiteSpace(city))
         {
-            var cityFilter = city.Trim();
-            query = query.Where(r => r.City.Contains(cityFilter, StringComparison.OrdinalIgnoreCase));
+            var cityFilter = city.Trim().ToLowerInvariant();
+            query = query.Where(r => r.City.ToLower().Contains(cityFilter));
         }
 
-        return query
+        var entries = await query.ToListAsync(cancellationToken);
+
+        return entries
             .OrderByDescending(r => UrgencyRank(r.Urgency))
             .ThenByDescending(r => r.CreatedAtUtc)
             .Take(100)
+            .Select(MapToDto)
             .ToList();
     }
 
-    public HelpRequestDto CreateRequest(CreateHelpRequestDto request)
+    public async Task<HelpRequestDto> CreateRequestAsync(
+        CreateHelpRequestDto request,
+        CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
-        PruneExpired(now);
 
         var normalizedCategory = ValidCategories.FirstOrDefault(c =>
             c.Equals(request.Category.Trim(), StringComparison.OrdinalIgnoreCase)) ?? "Needs Supplies";
@@ -61,54 +67,71 @@ public class HelpBoardService : IHelpBoardService
         var normalizedUrgency = ValidUrgencies.FirstOrDefault(u =>
             u.Equals(request.Urgency?.Trim() ?? "Normal", StringComparison.OrdinalIgnoreCase)) ?? "Normal";
 
-        var dto = new HelpRequestDto(
-            Id: Guid.NewGuid(),
-            Category: normalizedCategory,
-            Title: request.Title.Trim(),
-            Details: request.Details.Trim(),
-            City: request.City.Trim(),
-            ContactInfo: string.IsNullOrWhiteSpace(request.ContactInfo) ? null : request.ContactInfo.Trim(),
-            Urgency: normalizedUrgency,
-            Status: "Active",
-            CreatedAtUtc: now,
-            ExpiresAtUtc: now.AddHours(24));
-
-        _store[dto.Id] = dto;
-
-        // Enforce memory cap by evicting oldest resolved or oldest entries
-        if (_store.Count > MaxEntries)
+        var entity = new HelpBoardEntry
         {
-            var oldest = _store.Values.OrderBy(r => r.CreatedAtUtc).FirstOrDefault();
-            if (oldest != null) _store.TryRemove(oldest.Id, out _);
-        }
+            Id = Guid.NewGuid(),
+            Category = normalizedCategory,
+            Title = request.Title.Trim(),
+            Details = request.Details.Trim(),
+            City = request.City.Trim(),
+            ContactInfo = string.IsNullOrWhiteSpace(request.ContactInfo) ? null : request.ContactInfo.Trim(),
+            Urgency = normalizedUrgency,
+            Status = "Active",
+            CreatedAtUtc = now,
+            ExpiresAtUtc = now.AddHours(24)
+        };
 
-        return dto;
+        dbContext.HelpBoardEntries.Add(entity);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapToDto(entity);
     }
 
-    public HelpRequestDto? ResolveRequest(Guid id)
+    public async Task<HelpRequestDto?> ResolveRequestAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
     {
-        if (!_store.TryGetValue(id, out var existing))
+        var entity = await dbContext.HelpBoardEntries
+            .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+
+        if (entity == null)
         {
             return null;
         }
 
-        var updated = existing with { Status = "Resolved" };
-        _store[id] = updated;
-        return updated;
+        entity.Status = "Resolved";
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return MapToDto(entity);
     }
 
-    public bool DeleteRequest(Guid id) => _store.TryRemove(id, out _);
-
-    private void PruneExpired(DateTimeOffset now)
+    public async Task<bool> DeleteRequestAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
     {
-        foreach (var kv in _store)
+        var entity = await dbContext.HelpBoardEntries
+            .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+
+        if (entity == null)
         {
-            if (kv.Value.ExpiresAtUtc <= now)
-            {
-                _store.TryRemove(kv.Key, out _);
-            }
+            return false;
         }
+
+        dbContext.HelpBoardEntries.Remove(entity);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return true;
     }
+
+    private static HelpRequestDto MapToDto(HelpBoardEntry e) => new(
+        Id: e.Id,
+        Category: e.Category,
+        Title: e.Title,
+        Details: e.Details,
+        City: e.City,
+        ContactInfo: e.ContactInfo,
+        Urgency: e.Urgency,
+        Status: e.Status,
+        CreatedAtUtc: e.CreatedAtUtc,
+        ExpiresAtUtc: e.ExpiresAtUtc);
 
     private static int UrgencyRank(string urgency) => urgency.ToLowerInvariant() switch
     {

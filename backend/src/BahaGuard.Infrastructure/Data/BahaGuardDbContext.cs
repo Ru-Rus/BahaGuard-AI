@@ -13,6 +13,7 @@ public class BahaGuardDbContext : DbContext, IBahaGuardDbContext
 
     public DbSet<FloodReport> FloodReports => Set<FloodReport>();
     public DbSet<IngestedArticle> IngestedArticles => Set<IngestedArticle>();
+    public DbSet<HelpBoardEntry> HelpBoardEntries => Set<HelpBoardEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -194,6 +195,26 @@ public class BahaGuardDbContext : DbContext, IBahaGuardDbContext
 
             entity.HasIndex(e => e.IngestedAt)
                 .HasDatabaseName("IX_IngestedArticles_IngestedAt");
+        });
+
+        modelBuilder.Entity<HelpBoardEntry>(entity =>
+        {
+            entity.ToTable("HelpBoardEntries");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasDefaultValueSql("NEWID()");
+
+            entity.Property(e => e.Category).HasMaxLength(40).IsRequired();
+            entity.Property(e => e.Title).HasMaxLength(120).IsRequired();
+            entity.Property(e => e.Details).HasMaxLength(500).IsRequired();
+            entity.Property(e => e.City).HasMaxLength(80).IsRequired();
+            entity.Property(e => e.ContactInfo).HasMaxLength(120);
+            entity.Property(e => e.Urgency).HasMaxLength(20).HasDefaultValue("Normal").IsRequired();
+            entity.Property(e => e.Status).HasMaxLength(20).HasDefaultValue("Active").IsRequired();
+            entity.Property(e => e.CreatedAtUtc).HasDefaultValueSql("SYSDATETIMEOFFSET()").IsRequired();
+            entity.Property(e => e.ExpiresAtUtc).IsRequired();
+
+            entity.HasIndex(e => new { e.Status, e.ExpiresAtUtc })
+                .HasDatabaseName("IX_HelpBoardEntries_Status_ExpiresAtUtc");
         });
     }
 }

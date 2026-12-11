@@ -315,6 +315,21 @@ export interface CreateHelpRequest {
   urgency?: 'Critical' | 'High' | 'Normal';
 }
 
+export interface OfficialAdvisory {
+  id: string;
+  agency: string;
+  category: string;
+  severity: string;
+  title: string;
+  summary: string;
+  publishedAtUtc: string;
+  sourceUrl?: string;
+  linkedIncidentId?: string;
+  latitude?: number;
+  longitude?: number;
+}
+
+
 
 
 
