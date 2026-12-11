@@ -58,6 +58,10 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Security audit (high/critical)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
       - name: Run unit tests
         working-directory: frontend
         run: npm test -- --watch=false

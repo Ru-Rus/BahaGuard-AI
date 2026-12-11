@@ -11,7 +11,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import * as L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
-import { EvacuationCenter, FloodReport, HazardType, IncidentSummary, LocationSearchResult, SeismicEvent, SourceTier, TrustedSource, VehicleType, WatchedPlace } from '../../core/models/flood-report.model';
+import { EvacuationCenter, FloodReport, HazardType, IncidentSummary, LocationSearchResult, RegionalWeather, SeismicEvent, SourceTier, TrustedSource, VehicleType, WatchedPlace } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
 import { GeolocationService, LandmarkPreset } from '../../core/services/geolocation.service';
 import { SignalRService } from '../../core/services/signalr.service';
@@ -877,6 +877,38 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
                   >
                     🗺️ {{ mapStyle() }}
                   </button>
+                  <button
+                    type="button"
+                    (click)="toggleDensityLayer()"
+                    [class]="densityEnabled() ? 'bg-orange-600/30 border-orange-400 text-orange-200' : 'bg-slate-800 border-slate-700 text-slate-200'"
+                    class="p-2.5 rounded-xl border font-semibold text-left"
+                  >
+                    🔥 {{ densityEnabled() ? 'Density On' : 'Density Halo' }}
+                  </button>
+                  <button
+                    type="button"
+                    (click)="isToolsMenuOpen.set(false); openWeatherModal()"
+                    class="p-2.5 rounded-xl border bg-slate-800 border-slate-700 text-sky-200 font-semibold text-left"
+                  >
+                    ⛅ PH Weather
+                  </button>
+                </div>
+
+                <!-- Time-Window Recency Filter -->
+                <div class="pt-1">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Time Window Filter</div>
+                  <div class="grid grid-cols-4 gap-1.5">
+                    @for (win of timeWindows; track win.label) {
+                      <button
+                        type="button"
+                        (click)="setTimeWindow(win.hours)"
+                        [class]="timeWindowHours() === win.hours ? 'bg-cyan-600 text-white border-cyan-400' : 'bg-slate-800 text-slate-300 border-slate-700'"
+                        class="py-1.5 rounded-lg border text-[11px] font-bold"
+                      >
+                        {{ win.label }}
+                      </button>
+                    }
+                  </div>
                 </div>
               </div>
 
@@ -918,6 +950,13 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
               <!-- Platform Pages -->
               <div class="space-y-1.5">
                 <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Explore Platform</div>
+                <a
+                  routerLink="/help-board"
+                  (click)="isToolsMenuOpen.set(false)"
+                  class="block w-full px-3 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-200 font-bold"
+                >
+                  🤝 Community Relief &amp; Rescue Board
+                </a>
                 <a
                   routerLink="/route-check"
                   (click)="isToolsMenuOpen.set(false)"
@@ -1047,6 +1086,60 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
         </div>
       }
 
+      <!-- Live PH Weather & Rainfall Telemetry Modal -->
+      @if (isWeatherOpen()) {
+        <div
+          class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          (click)="isWeatherOpen.set(false)"
+        >
+          <div
+            class="w-full max-w-lg rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden"
+            (click)="$event.stopPropagation()"
+          >
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h2 class="text-sm font-extrabold text-white">⛅ Live PH Regional Weather &amp; Rainfall Telemetry</h2>
+                <p class="text-[11px] text-slate-400">Real-time precipitation, wind &amp; PAGASA-style rainfall alerts across 6 hubs</p>
+              </div>
+              <button
+                type="button"
+                (click)="isWeatherOpen.set(false)"
+                class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm"
+              >
+                ✕
+              </button>
+            </div>
+            <div class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[75vh] overflow-y-auto text-xs">
+              @if (phWeather().length === 0) {
+                <div class="col-span-full text-center py-6 text-slate-400">Loading live Philippine weather telemetry...</div>
+              } @else {
+                @for (w of phWeather(); track w.city) {
+                  <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+                    <div class="flex items-center justify-between">
+                      <span class="font-bold text-white">{{ w.city }}</span>
+                      <span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-cyan-300 font-bold">{{ w.region }}</span>
+                    </div>
+                    <div class="text-slate-300">
+                      🌡️ {{ w.temperatureC }}°C · 🌧️ {{ w.precipitationMm }} mm/h · 💨 {{ w.windKmh }} km/h
+                    </div>
+                    <div
+                      class="text-[11px] font-bold"
+                      [class.text-rose-400]="w.rainfallAlert === 'Red Warning'"
+                      [class.text-orange-400]="w.rainfallAlert === 'Orange Warning'"
+                      [class.text-amber-300]="w.rainfallAlert === 'Yellow Warning'"
+                      [class.text-sky-300]="w.rainfallAlert === 'Light Rain'"
+                      [class.text-emerald-400]="w.rainfallAlert === 'Clear'"
+                    >
+                      {{ w.rainfallAlert }}
+                    </div>
+                  </div>
+                }
+              }
+            </div>
+          </div>
+        </div>
+      }
+
       <!-- Report Incident Modal -->
       @if (isReportModalOpen()) {
         <app-report-incident
@@ -1074,6 +1167,7 @@ export class LiveMapComponent implements OnInit {
   private radarTileLayer: L.TileLayer | null = null;
   private sheltersLayer: L.LayerGroup | null = null;
   private quakesLayer: L.LayerGroup | null = null;
+  private densityLayer: L.LayerGroup | null = null;
   private markersLayer: MarkerClusterGroup | null = null;
 
   public readonly selectedVehicle = signal<VehicleType>('All');
@@ -1086,12 +1180,22 @@ export class LiveMapComponent implements OnInit {
   public readonly isGoBagOpen = signal<boolean>(false);
   public readonly isToolsMenuOpen = signal<boolean>(false);
   public readonly isSosModalOpen = signal<boolean>(false);
+  public readonly isWeatherOpen = signal<boolean>(false);
   public readonly isEmbedMode = signal<boolean>(false);
   public readonly newPlaceLabel = signal<string>('');
   public readonly newPlaceRadius = signal<number>(3000);
   public readonly radarEnabled = signal<boolean>(false);
   public readonly sheltersEnabled = signal<boolean>(false);
   public readonly quakesEnabled = signal<boolean>(false);
+  public readonly densityEnabled = signal<boolean>(false);
+  public readonly timeWindowHours = signal<number | null>(null);
+  public readonly phWeather = signal<RegionalWeather[]>([]);
+  public readonly timeWindows: { label: string; hours: number | null }[] = [
+    { label: 'All', hours: null },
+    { label: '1h', hours: 1 },
+    { label: '6h', hours: 6 },
+    { label: '24h', hours: 24 }
+  ];
   public readonly sosStatus = signal<'safe' | 'help'>('safe');
   public readonly sosName = signal<string>('');
   public readonly sosNote = signal<string>('');
@@ -1814,13 +1918,43 @@ export class LiveMapComponent implements OnInit {
     this.renderMarkers();
   }
 
+  public toggleDensityLayer(): void {
+    this.densityEnabled.update((v) => !v);
+    this.renderMarkers();
+    this.showToast(this.densityEnabled() ? '🔥 Hazard density halo enabled' : '🔥 Hazard density halo hidden');
+  }
+
+  public setTimeWindow(hours: number | null): void {
+    this.timeWindowHours.set(hours);
+    this.renderMarkers();
+    this.showToast(hours ? `⏱️ Showing incidents from last ${hours}h` : '⏱️ Showing all active incidents');
+  }
+
+  public openWeatherModal(): void {
+    this.isWeatherOpen.set(true);
+    this.apiService
+      .getPhWeatherStatus()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (hubs) => this.phWeather.set(hubs),
+        error: () => this.showToast('⛅ Could not load live PH weather telemetry')
+      });
+  }
+
   private renderMarkers(): void {
     if (!this.markersLayer) return;
 
     this.markersLayer.clearLayers();
+    if (this.densityLayer && this.map) {
+      this.map.removeLayer(this.densityLayer);
+      this.densityLayer = null;
+    }
+
     const vehicle = this.selectedVehicle();
     const hazardFilter = this.selectedHazard();
     const onlyTrending = this.trendingOnly();
+    const maxAgeHours = this.timeWindowHours();
+    const cutoffMs = maxAgeHours ? Date.now() - maxAgeHours * 3600 * 1000 : null;
 
     const filtered = this.activeReports().filter((report) => {
       const reportHazard = report.hazardType ?? 'Flood';
@@ -1830,8 +1964,31 @@ export class LiveMapComponent implements OnInit {
       if (onlyTrending && !report.isTrending) {
         return false;
       }
+      if (cutoffMs !== null) {
+        const createdMs = Date.parse(report.createdAt);
+        if (!Number.isNaN(createdMs) && createdMs < cutoffMs) {
+          return false;
+        }
+      }
       return true;
     });
+
+    if (this.densityEnabled() && this.map) {
+      const haloGroup = L.layerGroup();
+      for (const report of filtered) {
+        const sev = (report.severityLevel ?? 'Moderate').toLowerCase();
+        const radius = sev === 'critical' ? 650 : sev === 'high' ? 450 : 300;
+        const color = sev === 'critical' ? '#ef4444' : sev === 'high' ? '#f97316' : '#06b6d4';
+        L.circle([report.latitude, report.longitude], {
+          radius,
+          stroke: false,
+          fillColor: color,
+          fillOpacity: 0.22,
+          interactive: false
+        }).addTo(haloGroup);
+      }
+      this.densityLayer = haloGroup.addTo(this.map);
+    }
 
     filtered.forEach((report) => {
       const icon = this.createHazardPinIcon(report, vehicle);

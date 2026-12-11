@@ -5,15 +5,18 @@ import { environment } from '../../../environments/environment';
 import {
   ConfirmReportRequest,
   ConfirmReportResponse,
+  CreateHelpRequest,
   CreateReportRequest,
   EvacuationCenter,
   FloodReport,
+  HelpRequest,
   IncidentAnalytics,
   IncidentSummary,
   LocationSearchResult,
   NearbyReportsQuery,
   NewsIngestionResult,
   PropertyAuditResponse,
+  RegionalWeather,
   RouteCheckRequest,
   RouteCheckResponse,
   SeismicEvent,
@@ -208,5 +211,28 @@ export class FloodApiService {
       .set('days', days.toString())
       .set('minMagnitude', minMagnitude.toString());
     return this.http.get<SeismicEvent[]>(`${this.baseUrl}/seismic/recent`, { params });
+  }
+
+  getPhWeatherStatus(): Observable<RegionalWeather[]> {
+    return this.http.get<RegionalWeather[]>(`${this.baseUrl}/weather/ph-status`);
+  }
+
+  getHelpBoard(category?: string, city?: string): Observable<HelpRequest[]> {
+    let params = new HttpParams();
+    if (category && category !== 'All') {
+      params = params.set('category', category);
+    }
+    if (city && city.trim()) {
+      params = params.set('city', city.trim());
+    }
+    return this.http.get<HelpRequest[]>(`${this.baseUrl}/help-board`, { params });
+  }
+
+  createHelpRequest(request: CreateHelpRequest): Observable<HelpRequest> {
+    return this.http.post<HelpRequest>(`${this.baseUrl}/help-board`, request);
+  }
+
+  resolveHelpRequest(id: string): Observable<HelpRequest> {
+    return this.http.post<HelpRequest>(`${this.baseUrl}/help-board/${id}/resolve`, {});
   }
 }
