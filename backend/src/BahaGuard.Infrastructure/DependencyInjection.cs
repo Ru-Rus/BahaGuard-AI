@@ -90,6 +90,15 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(10);
         });
 
+        // Live Philippine Weather & Rainfall Telemetry (Open-Meteo Batched 6-Hub Feed)
+        services.AddHttpClient<IPhWeatherService, PhWeatherService>((sp, client) =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+
+        // Community Relief & Shelter Assistance Board (thread-safe in-memory 24h store)
+        services.AddSingleton<IHelpBoardService, BahaGuard.Application.Services.HelpBoardService>();
+
         // Hosted Background Workers
         services.AddHostedService<ReportExpirationWorker>();
         services.AddHostedService<NewsAlertIngestionWorker>();

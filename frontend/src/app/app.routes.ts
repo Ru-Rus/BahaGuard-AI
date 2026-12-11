@@ -32,6 +32,14 @@ export const routes: Routes = [
     title: 'BahaGuard AI - Nationwide Incident Analytics & Open Data'
   },
   {
+    path: 'help-board',
+    loadComponent: () =>
+      import('./features/help-board/help-board.component').then(
+        (m) => m.HelpBoardComponent
+      ),
+    title: 'BahaGuard AI - Community Relief & Rescue Board'
+  },
+  {
     path: 'admin',
     loadComponent: () =>
       import('./features/admin-console/admin-console.component').then(

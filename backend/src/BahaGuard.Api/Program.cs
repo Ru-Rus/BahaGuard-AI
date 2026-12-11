@@ -92,13 +92,22 @@ builder.Services.AddRateLimiter(rateLimiterOptions =>
     });
 });
 
+// 4b. Response Compression (Brotli & Gzip for JSON, GeoJSON, CSV payloads)
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.MimeTypes = Microsoft.AspNetCore.ResponseCompression.ResponseCompressionDefaults.MimeTypes
+        .Concat(["application/geo+json", "text/csv"]);
+});
+
 var app = builder.Build();
 
-// 5. Forwarded headers for reverse proxies (Nginx, Docker, Cloudflare)
+// 5. Forwarded headers & response compression
 app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
 });
+app.UseResponseCompression();
 
 // 6. Security Headers
 app.Use(async (context, next) =>
@@ -107,6 +116,7 @@ app.Use(async (context, next) =>
     context.Response.Headers.Append("X-Frame-Options", "DENY");
     context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
     context.Response.Headers.Append("Permissions-Policy", "geolocation=(self), camera=(self), microphone=()");
+    context.Response.Headers.Append("X-Permitted-Cross-Domain-Policies", "none");
     await next();
 });
 

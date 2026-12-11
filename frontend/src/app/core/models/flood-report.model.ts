@@ -281,6 +281,41 @@ export interface SeismicEvent {
   alertLevel: string;
 }
 
+export interface RegionalWeather {
+  region: string;
+  city: string;
+  latitude: number;
+  longitude: number;
+  temperatureC: number;
+  precipitationMm: number;
+  windKmh: number;
+  rainfallAlert: string;
+  updatedAtUtc: string;
+}
+
+export interface HelpRequest {
+  id: string;
+  category: string;
+  title: string;
+  details: string;
+  city: string;
+  contactInfo?: string;
+  urgency: 'Critical' | 'High' | 'Normal';
+  status: string;
+  createdAtUtc: string;
+  expiresAtUtc: string;
+}
+
+export interface CreateHelpRequest {
+  category: string;
+  title: string;
+  details: string;
+  city: string;
+  contactInfo?: string;
+  urgency?: 'Critical' | 'High' | 'Normal';
+}
+
+
 
 
 
