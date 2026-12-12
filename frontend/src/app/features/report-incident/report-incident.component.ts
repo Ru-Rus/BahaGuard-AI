@@ -207,17 +207,21 @@ import { FloodApiService } from '../../core/services/flood-api.service';
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label for="citySelect" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                City / LGU <span class="text-cyan-400">*</span>
+                City / Municipality <span class="text-cyan-400">*</span>
               </label>
-              <select
+              <input
                 id="citySelect"
+                type="text"
+                list="ph-cities"
                 formControlName="city"
-                class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-sm sm:text-xs focus:border-cyan-500 outline-none"
-              >
+                placeholder="e.g. Manila, Cebu City, Baguio, Davao..."
+                class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-sm sm:text-xs focus:border-cyan-500 outline-none placeholder-slate-500"
+              />
+              <datalist id="ph-cities">
                 @for (c of cities; track c) {
-                  <option [value]="c">{{ c }}</option>
+                  <option [value]="c"></option>
                 }
-              </select>
+              </datalist>
             </div>
 
             <div>
@@ -463,6 +467,12 @@ export class ReportIncidentComponent implements OnInit {
     const inputEl = event.target as HTMLInputElement;
     if (inputEl.files && inputEl.files.length > 0) {
       const file = inputEl.files[0];
+
+      const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+      if (!allowedTypes.includes(file.type)) {
+        this.errorMessage.set('Only JPG, PNG, and WEBP images are supported.');
+        return;
+      }
 
       // Validate file size (< 10MB)
       if (file.size > 10 * 1024 * 1024) {

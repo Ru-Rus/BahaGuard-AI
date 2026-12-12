@@ -291,6 +291,15 @@ export class RouteCheckerComponent implements AfterViewInit {
     }).addTo(this.map);
 
     this.overlayLayer = L.layerGroup().addTo(this.map);
+
+    this.destroyRef.onDestroy(() => {
+      if (this.searchTimers.start) clearTimeout(this.searchTimers.start);
+      if (this.searchTimers.end) clearTimeout(this.searchTimers.end);
+      if (this.map) {
+        this.map.remove();
+        this.map = null;
+      }
+    });
   }
 
   public useCurrentGpsForStart(): void {

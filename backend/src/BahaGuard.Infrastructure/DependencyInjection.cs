@@ -57,6 +57,13 @@ public static class DependencyInjection
 
         // Automated News & Official Alert Ingestion Services
         services.Configure<NewsFeedOptions>(configuration.GetSection(NewsFeedOptions.SectionName));
+        services.PostConfigure<NewsFeedOptions>(opts =>
+        {
+            opts.FeedUrls = opts.FeedUrls
+                .Where(u => !string.IsNullOrWhiteSpace(u))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        });
         services.AddHttpClient<INewsFeedReader, RssNewsFeedReader>((sp, client) =>
         {
             client.Timeout = TimeSpan.FromSeconds(20);

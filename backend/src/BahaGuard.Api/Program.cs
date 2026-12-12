@@ -102,11 +102,15 @@ builder.Services.AddResponseCompression(options =>
 
 var app = builder.Build();
 
-// 5. Forwarded headers & response compression
-app.UseForwardedHeaders(new ForwardedHeadersOptions
+// 5. Forwarded headers & response compression (trust reverse proxies like Docker Nginx / Cloudflare)
+var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-});
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 2
+};
+forwardedHeadersOptions.KnownIPNetworks.Clear();
+forwardedHeadersOptions.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeadersOptions);
 app.UseResponseCompression();
 
 // 6. Security Headers
