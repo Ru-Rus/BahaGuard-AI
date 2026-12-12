@@ -1423,6 +1423,8 @@ export class LiveMapComponent implements OnInit {
     this.isReportModalOpen.set(false);
   }
 
+  private moveendTimer: ReturnType<typeof setTimeout> | null = null;
+
   private initMap(): void {
     const coords = this.geoService.currentCoords();
 
@@ -1447,6 +1449,31 @@ export class LiveMapComponent implements OnInit {
 
     // Commuter current GPS blue marker
     this.addCommuterGpsMarker(coords.lat, coords.lng);
+
+    // Dynamically load incidents whenever the user pans or zooms to a new PH area
+    this.map.on('moveend', () => {
+      if (this.moveendTimer) {
+        clearTimeout(this.moveendTimer);
+      }
+      this.moveendTimer = setTimeout(() => {
+        if (!this.map) return;
+        const center = this.map.getCenter();
+        const bounds = this.map.getBounds();
+        const halfDiagonal = bounds.getNorthEast().distanceTo(bounds.getSouthWest()) / 2;
+        const dynamicRadius = Math.round(Math.min(50000, Math.max(2500, halfDiagonal)));
+        this.loadNearbyReports(center.lat, center.lng, dynamicRadius);
+      }, 450);
+    });
+
+    // Prevent Leaflet & timer leaks when navigating away from the map
+    this.destroyRef.onDestroy(() => {
+      if (this.moveendTimer) clearTimeout(this.moveendTimer);
+      if (this.searchTimer) clearTimeout(this.searchTimer);
+      if (this.map) {
+        this.map.remove();
+        this.map = null;
+      }
+    });
   }
 
   private applyBaseTileLayer(style: 'Street' | 'Dark' | 'Terrain'): void {
@@ -1836,14 +1863,18 @@ export class LiveMapComponent implements OnInit {
     }
   }
 
-  public loadNearbyReports(): void {
-    const coords = this.geoService.currentCoords();
+  public loadNearbyReports(lat?: number, lng?: number, radiusMeters?: number): void {
+    const mapCenter = this.map?.getCenter();
+    const fallback = this.geoService.currentCoords();
+    const queryLat = lat ?? mapCenter?.lat ?? fallback.lat;
+    const queryLng = lng ?? mapCenter?.lng ?? fallback.lng;
+    const queryRadius = radiusMeters ?? 5000;
 
     this.apiService
       .getNearbyReports({
-        lat: coords.lat,
-        lng: coords.lng,
-        radiusMeters: 5000,
+        lat: queryLat,
+        lng: queryLng,
+        radiusMeters: queryRadius,
         vehicleType: this.selectedVehicle()
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
