@@ -78,7 +78,7 @@ const ADMIN_KEY_STORAGE = 'bahaguard_admin_key_session';
             <div class="text-lg font-extrabold mt-1" [class.text-emerald-400]="health()?.adminAuthConfigured" [class.text-amber-400]="!health()?.adminAuthConfigured">
               {{ health()?.adminAuthConfigured ? 'Protected' : 'Dev Open' }}
             </div>
-            <div class="text-[11px] text-slate-500 mt-1">X-Admin-Key header</div>
+            <div class="text-[11px] text-slate-500 mt-1">X-Admin-Api-Key header</div>
           </div>
         </section>
 
@@ -90,7 +90,7 @@ const ADMIN_KEY_STORAGE = 'bahaguard_admin_key_session';
               type="password"
               [value]="adminKey()"
               (input)="adminKey.set($any($event.target).value)"
-              placeholder="Enter X-Admin-Key to unlock moderation & ingestion..."
+              placeholder="Enter X-Admin-Api-Key to unlock moderation & ingestion..."
               class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500"
             />
           </div>
@@ -307,7 +307,7 @@ export class AdminConsoleComponent implements OnInit {
         error: (err) => {
           this.statusMessage.set(
             err?.status === 401
-              ? 'Unauthorized: Invalid or missing X-Admin-Key.'
+              ? 'Unauthorized: Invalid or missing X-Admin-Api-Key.'
               : 'Failed to load active reports.'
           );
         }
@@ -330,7 +330,7 @@ export class AdminConsoleComponent implements OnInit {
         error: (err) => {
           this.isIngesting.set(false);
           this.statusMessage.set(
-            err?.status === 401 ? 'Unauthorized: Invalid X-Admin-Key.' : 'RSS ingestion failed.'
+            err?.status === 401 ? 'Unauthorized: Invalid X-Admin-Api-Key.' : 'RSS ingestion failed.'
           );
         }
       });
@@ -354,7 +354,7 @@ export class AdminConsoleComponent implements OnInit {
           this.isSubmittingBulletin.set(false);
           this.statusMessage.set(
             err?.status === 401
-              ? 'Unauthorized: Invalid X-Admin-Key.'
+              ? 'Unauthorized: Invalid X-Admin-Api-Key.'
               : 'Bulletin was rejected or could not be classified as an active incident.'
           );
         }
@@ -385,7 +385,7 @@ export class AdminConsoleComponent implements OnInit {
         },
         error: (err) =>
           this.statusMessage.set(
-            err?.status === 401 ? 'Unauthorized: Invalid X-Admin-Key.' : 'Failed to dismiss report.'
+            err?.status === 401 ? 'Unauthorized: Invalid X-Admin-Api-Key.' : 'Failed to dismiss report.'
           )
       });
   }

@@ -102,12 +102,12 @@ export class FloodApiService {
   }
 
   ingestNewsAlerts(adminKey?: string): Observable<NewsIngestionResult> {
-    const headers = adminKey ? new HttpHeaders({ 'X-Admin-Key': adminKey }) : undefined;
+    const headers = adminKey ? new HttpHeaders({ 'X-Admin-Api-Key': adminKey }) : undefined;
     return this.http.post<NewsIngestionResult>(`${this.baseUrl}/newsalerts/ingest`, {}, { headers });
   }
 
   ingestDirectAlert(rawText: string, source: string, adminKey?: string): Observable<FloodReport> {
-    const headers = adminKey ? new HttpHeaders({ 'X-Admin-Key': adminKey }) : undefined;
+    const headers = adminKey ? new HttpHeaders({ 'X-Admin-Api-Key': adminKey }) : undefined;
     return this.http.post<FloodReport>(
       `${this.baseUrl}/newsalerts/ingest-text`,
       { rawText, source },
@@ -161,13 +161,13 @@ export class FloodApiService {
   }
 
   getActiveReportsAdmin(adminKey: string, limit: number = 100): Observable<FloodReport[]> {
-    const headers = new HttpHeaders({ 'X-Admin-Key': adminKey });
+    const headers = new HttpHeaders({ 'X-Admin-Api-Key': adminKey });
     const params = new HttpParams().set('limit', limit.toString());
     return this.http.get<FloodReport[]>(`${this.baseUrl}/reports/active`, { headers, params });
   }
 
   dismissReportAdmin(id: string, adminKey: string): Observable<ConfirmReportResponse> {
-    const headers = new HttpHeaders({ 'X-Admin-Key': adminKey });
+    const headers = new HttpHeaders({ 'X-Admin-Api-Key': adminKey });
     return this.http.post<ConfirmReportResponse>(`${this.baseUrl}/reports/${id}/dismiss`, {}, { headers });
   }
 

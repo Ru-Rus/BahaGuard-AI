@@ -467,7 +467,7 @@ export class RouteCheckerComponent implements AfterViewInit {
       fillColor: '#06b6d4',
       fillOpacity: 1
     })
-      .bindPopup(`<b>Start:</b> ${start.label}<br/><small>${this.routingMode()}</small>`)
+      .bindPopup(`<b>Start:</b> ${this.escapeHtml(start.label)}<br/><small>${this.escapeHtml(this.routingMode())}</small>`)
       .addTo(this.overlayLayer);
 
     L.circleMarker([end.lat, end.lng], {
@@ -476,7 +476,7 @@ export class RouteCheckerComponent implements AfterViewInit {
       fillColor: '#8b5cf6',
       fillOpacity: 1
     })
-      .bindPopup(`<b>Destination:</b> ${end.label}`)
+      .bindPopup(`<b>Destination:</b> ${this.escapeHtml(end.label)}`)
       .addTo(this.overlayLayer);
 
     for (const match of res.hazards) {
@@ -487,11 +487,21 @@ export class RouteCheckerComponent implements AfterViewInit {
         fillOpacity: 0.95
       })
         .bindPopup(
-          `<b>${match.report.hazardType || 'Flood'}</b><br/>${match.report.extractedLocationName || match.report.city}<br/>${match.reason}`
+          `<b>${this.escapeHtml(match.report.hazardType || 'Flood')}</b><br/>${this.escapeHtml(match.report.extractedLocationName || match.report.city)}<br/>${this.escapeHtml(match.reason)}`
         )
         .addTo(this.overlayLayer);
     }
 
     this.map.fitBounds(polyline.getBounds(), { padding: [50, 50] });
+  }
+
+  private escapeHtml(text: string | undefined | null): string {
+    if (!text) return '';
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 }

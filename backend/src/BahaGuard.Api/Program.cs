@@ -193,38 +193,56 @@ app.MapGet("/api/health", async (
         || !string.IsNullOrWhiteSpace(config["Gemini:ApiKey"])
         || !string.IsNullOrWhiteSpace(config["Google:ApiKey"]);
 
+    var geminiModel = config["Gemini:Model"] ?? "gemini-2.5-flash";
+
+    bool adminAuthConfigured = !string.IsNullOrWhiteSpace(config["Admin:ApiKey"])
+        || !string.IsNullOrWhiteSpace(config["ADMIN_API_KEY"])
+        || !string.IsNullOrWhiteSpace(config["Security:AdminApiKey"]);
+
     return Results.Ok(new
     {
         Status = "Healthy",
         Service = "BahaGuard AI API",
         Timestamp = DateTimeOffset.UtcNow,
         Version = "2.0.0",
+        AdminAuthConfigured = adminAuthConfigured,
         Database = new
         {
             Connected = dbConnected,
             Status = dbConnected ? "Connected" : "Unavailable",
+            ActiveReports = activeReportsCount,
             ActiveReportsCount = activeReportsCount,
             CachedArticlesCount = cachedArticlesCount,
             LastIngestedAt = lastIngestedAt
         },
         Ai = new
         {
-            GeminiConfigured = geminiConfigured
+            GeminiConfigured = geminiConfigured,
+            Model = geminiModel
+        },
+        Gemini = new
+        {
+            Configured = geminiConfigured,
+            Model = geminiModel
         }
     });
 });
 
-// Auto-seed historical flood records for Property Risk Auditor
+// Auto-apply relational EF Core migrations & seed historical flood records for Property Risk Auditor
 using (var scope = app.Services.CreateScope())
 {
     try
     {
         var db = scope.ServiceProvider.GetRequiredService<BahaGuard.Infrastructure.Data.BahaGuardDbContext>();
+        if (Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.IsRelational(db.Database))
+        {
+            await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.MigrateAsync(db.Database);
+        }
         await BahaGuard.Infrastructure.Data.HistoricalDataSeeder.SeedHistoricalDataAsync(db);
     }
     catch (Exception ex)
     {
-        app.Logger.LogWarning(ex, "Historical flood data seeding skipped on startup.");
+        app.Logger.LogWarning(ex, "Database migration or historical flood data seeding skipped on startup.");
     }
 }
 

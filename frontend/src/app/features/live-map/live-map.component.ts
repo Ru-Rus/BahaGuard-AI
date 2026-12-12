@@ -1331,6 +1331,26 @@ export class LiveMapComponent implements OnInit {
         this.upsertTrendingHotspot(report);
         this.sendBrowserNotification(report, 'Trending Hotspot Alert');
       });
+
+    // Listen for real-time Dismissed / Resolved / Receding status updates
+    this.signalrService.reportStatusUpdate$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ reportId, status }) => {
+        if (status === 'Dismissed' || status === 'Resolved') {
+          this.activeReports.update((list) => list.filter((r) => r.id !== reportId));
+          this.trendingHotspots.update((list) => list.filter((r) => r.id !== reportId));
+          this.renderMarkers();
+          this.loadIncidentSummary();
+        } else {
+          this.activeReports.update((list) =>
+            list.map((r) => (r.id === reportId ? { ...r, status, isTrending: status === 'Active' ? r.isTrending : false } : r))
+          );
+          if (status !== 'Active') {
+            this.trendingHotspots.update((list) => list.filter((r) => r.id !== reportId));
+          }
+          this.renderMarkers();
+        }
+      });
   }
 
   ngAfterViewInit(): void {
@@ -1607,13 +1627,17 @@ export class LiveMapComponent implements OnInit {
         : `<span style="color:#fbbf24;font-weight:700;">⚠️ ${c.nearbyHazardCount} active hazard(s) nearby</span>`;
 
       const km = (c.distanceMeters / 1000).toFixed(1);
+      const safeName = this.escapeHtml(c.name);
+      const safeType = this.escapeHtml(c.type);
+      const safeCity = this.escapeHtml(c.city);
+      const safeContact = this.escapeHtml(c.contactNumber);
       L.marker([c.latitude, c.longitude], { icon, title: c.name })
         .bindPopup(
           `<div style="min-width:210px;padding:10px;font-size:12px;">
-            <div style="font-weight:800;font-size:13px;margin-bottom:2px;">🏥 ${c.name}</div>
-            <div style="color:#94a3b8;font-size:11px;margin-bottom:6px;">${c.type} · ${c.city} (${km} km)</div>
+            <div style="font-weight:800;font-size:13px;margin-bottom:2px;">🏥 ${safeName}</div>
+            <div style="color:#94a3b8;font-size:11px;margin-bottom:6px;">${safeType} · ${safeCity} (${km} km)</div>
             <div style="margin-bottom:4px;">${statusBadge}</div>
-            <div style="color:#cbd5e1;font-size:11px;">Capacity: ~${c.capacity.toLocaleString()} · Tel: ${c.contactNumber}</div>
+            <div style="color:#cbd5e1;font-size:11px;">Capacity: ~${c.capacity.toLocaleString()} · Tel: ${safeContact}</div>
           </div>`,
           { className: 'flood-popup' }
         )
@@ -1724,6 +1748,11 @@ export class LiveMapComponent implements OnInit {
       const radius = Math.max(8, Math.min(24, q.magnitude * 3.5));
       const color = q.magnitude >= 5.5 ? '#ef4444' : q.magnitude >= 4.5 ? '#f97316' : '#a855f7';
 
+      const safeAlert = this.escapeHtml(q.alertLevel);
+      const safePlace = this.escapeHtml(q.place);
+      const safeSourceUrl = this.sanitizeExternalUrl(q.sourceUrl);
+      const safeTime = this.escapeHtml(new Date(q.occurredAtUtc).toLocaleString());
+
       L.circleMarker([q.latitude, q.longitude], {
         radius,
         color: '#ffffff',
@@ -1733,10 +1762,10 @@ export class LiveMapComponent implements OnInit {
       })
         .bindPopup(
           `<div style="min-width:210px;padding:10px;font-size:12px;">
-            <div style="font-weight:800;font-size:13px;margin-bottom:2px;">🌋 M${q.magnitude.toFixed(1)} (${q.alertLevel})</div>
-            <div style="color:#cbd5e1;font-size:11px;margin-bottom:4px;">${q.place}</div>
-            <div style="color:#94a3b8;font-size:11px;margin-bottom:6px;">Depth: ${q.depthKm} km · ${new Date(q.occurredAtUtc).toLocaleString()}</div>
-            ${q.sourceUrl ? `<a href="${q.sourceUrl}" target="_blank" rel="noopener" style="color:#38bdf8;font-weight:700;text-decoration:underline;">View Seismic Details ↗</a>` : ''}
+            <div style="font-weight:800;font-size:13px;margin-bottom:2px;">🌋 M${q.magnitude.toFixed(1)} (${safeAlert})</div>
+            <div style="color:#cbd5e1;font-size:11px;margin-bottom:4px;">${safePlace}</div>
+            <div style="color:#94a3b8;font-size:11px;margin-bottom:6px;">Depth: ${q.depthKm} km · ${safeTime}</div>
+            ${safeSourceUrl ? `<a href="${safeSourceUrl}" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;font-weight:700;text-decoration:underline;">View Seismic Details ↗</a>` : ''}
           </div>`,
           { className: 'flood-popup' }
         )
