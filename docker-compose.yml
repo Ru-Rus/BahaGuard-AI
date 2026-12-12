@@ -33,7 +33,7 @@ services:
       - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
       - ConnectionStrings__DefaultConnection=${ConnectionStrings__DefaultConnection:-Server=sqlserver,1433;Database=BahaGuardDb;User Id=sa;Password=BahaGuard@2026!;TrustServerCertificate=True;MultipleActiveResultSets=True;}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - Security__AdminApiKey=${ADMIN_API_KEY:-}
+      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
       - Alerts__DiscordWebhookUrl=${DISCORD_WEBHOOK_URL:-}
       - Alerts__TelegramBotToken=${TELEGRAM_BOT_TOKEN:-}
       - Alerts__TelegramChatId=${TELEGRAM_CHAT_ID:-}

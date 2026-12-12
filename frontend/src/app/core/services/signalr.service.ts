@@ -15,6 +15,7 @@ export class SignalRService {
   public readonly newReport$ = new Subject<FloodReport>();
   public readonly trendingAlert$ = new Subject<FloodReport>();
   public readonly helpBoardUpdate$ = new Subject<HelpRequest>();
+  public readonly reportStatusUpdate$ = new Subject<{ reportId: string; status: string }>();
 
   constructor() {
     this.initConnection();
@@ -54,6 +55,7 @@ export class SignalRService {
 
     this.hubConnection.on('ReceiveReportStatusUpdate', (reportId: string, status: string) => {
       console.log(`SignalR: Report ${reportId} updated to ${status}`);
+      this.reportStatusUpdate$.next({ reportId, status });
     });
 
     this.hubConnection.onreconnecting(() => {

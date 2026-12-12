@@ -14,11 +14,14 @@ namespace BahaGuard.Api.Security;
 public sealed class AdminApiKeyAttribute : Attribute, IAsyncActionFilter
 {
     public const string HeaderName = "X-Admin-Api-Key";
+    public const string LegacyHeaderName = "X-Admin-Key";
 
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var configuration = context.HttpContext.RequestServices.GetRequiredService<IConfiguration>();
-        var configuredKey = configuration["Admin:ApiKey"] ?? configuration["ADMIN_API_KEY"];
+        var configuredKey = configuration["Admin:ApiKey"]
+            ?? configuration["ADMIN_API_KEY"]
+            ?? configuration["Security:AdminApiKey"];
 
         // If no key is configured, allow request (local development / automated tests)
         if (string.IsNullOrWhiteSpace(configuredKey))
@@ -27,7 +30,8 @@ public sealed class AdminApiKeyAttribute : Attribute, IAsyncActionFilter
             return;
         }
 
-        if (!context.HttpContext.Request.Headers.TryGetValue(HeaderName, out var providedValues))
+        if (!context.HttpContext.Request.Headers.TryGetValue(HeaderName, out var providedValues) &&
+            !context.HttpContext.Request.Headers.TryGetValue(LegacyHeaderName, out providedValues))
         {
             context.Result = BuildUnauthorizedResult("Missing administrative API key header.");
             return;

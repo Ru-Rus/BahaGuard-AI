@@ -120,7 +120,7 @@ See [`.env.example`](./.env.example) for the complete template:
 | `NewsFeeds__PollIntervalMinutes` | RSS ingestion polling interval | `10` |
 | `NewsFeeds__AutoIngestionEnabled` | Toggle background RSS polling | `true` |
 | `NewsFeeds__EnforceTrustedSourcesOnly` | Reject non-accredited/unverified RSS domains | `true` |
-| `ADMIN_API_KEY` | Optional production API key required via `X-Admin-Key` on admin ingestion & moderation endpoints | *(unset in Development)* |
+| `ADMIN_API_KEY` | Optional production API key required via `X-Admin-Api-Key` on admin ingestion & moderation endpoints | *(unset in Development)* |
 | `DISCORD_WEBHOOK_URL` | Optional Discord webhook URL for live Trending & Official Agency disaster alerts | *(optional)* |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Optional Telegram Bot API token & target chat/channel for outbound disaster alerts | *(optional)* |
 
@@ -146,10 +146,10 @@ See [`.env.example`](./.env.example) for the complete template:
 | `GET/POST` | `/api/help-board` | SQL Server-persisted Community Relief & Rescue Board with live SignalR updates (`POST /{id}/resolve`, `DELETE /{id}`) |
 | `GET` | `/api/reports/{id}` | Retrieve a specific incident report by ID |
 | `POST` | `/api/reports/{id}/confirm` | Confirm (`Still Active`) or mark (`Receding`) an incident and recalculate trending score |
-| `GET` | `/api/reports/active` | Admin moderation list of active nationwide incidents (`X-Admin-Key`) |
-| `POST` | `/api/reports/{id}/dismiss` | Admin moderation dismissal of false/spam reports (`X-Admin-Key`) |
-| `POST` | `/api/newsalerts/ingest` | Trigger on-demand accredited RSS ingestion (`X-Admin-Key` + `NewsIngestPolicy` rate-limited) |
-| `POST` | `/api/newsalerts/ingest-text` | Ingest a direct official advisory payload (`X-Admin-Key` + `NewsIngestPolicy` rate-limited) |
+| `GET` | `/api/reports/active` | Admin moderation list of active nationwide incidents (`X-Admin-Api-Key`) |
+| `POST` | `/api/reports/{id}/dismiss` | Admin moderation dismissal of false/spam reports (`X-Admin-Api-Key`) |
+| `POST` | `/api/newsalerts/ingest` | Trigger on-demand accredited RSS ingestion (`X-Admin-Api-Key` + `NewsIngestPolicy` rate-limited) |
+| `POST` | `/api/newsalerts/ingest-text` | Ingest a direct official advisory payload (`X-Admin-Api-Key` + `NewsIngestPolicy` rate-limited) |
 | `GET` | `/api/newsalerts/recent` | List recent official/accredited alerts with optional `hazardType` and `sourceTier` filters |
 | `GET` | `/api/newsalerts/sources` | List all accredited Philippine agencies and news outlets in the allowlist |
 | `GET` | `/api/locations/search` | Search nationwide Philippine cities, highways, and barangays |
