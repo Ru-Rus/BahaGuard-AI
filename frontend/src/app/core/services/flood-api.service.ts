@@ -15,6 +15,7 @@ import {
   LocationSearchResult,
   NearbyReportsQuery,
   NewsIngestionResult,
+  OfficialAdvisory,
   PropertyAuditResponse,
   RegionalWeather,
   RouteCheckRequest,
@@ -234,5 +235,10 @@ export class FloodApiService {
 
   resolveHelpRequest(id: string): Observable<HelpRequest> {
     return this.http.post<HelpRequest>(`${this.baseUrl}/help-board/${id}/resolve`, {});
+  }
+
+  getOfficialAdvisories(limit: number = 10): Observable<OfficialAdvisory[]> {
+    const params = new HttpParams().set('limit', limit.toString());
+    return this.http.get<OfficialAdvisory[]>(`${this.baseUrl}/advisories/official`, { params });
   }
 }

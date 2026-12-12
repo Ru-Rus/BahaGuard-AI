@@ -2,13 +2,23 @@ using System.Net;
 using System.Text;
 using BahaGuard.Application.DTOs;
 using BahaGuard.Application.Services;
+using BahaGuard.Infrastructure.Data;
 using BahaGuard.Infrastructure.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BahaGuard.UnitTests;
 
 public class Phase12WeatherHelpBoardTests
 {
+    private static BahaGuardDbContext CreateInMemoryDb()
+    {
+        var options = new DbContextOptionsBuilder<BahaGuardDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        return new BahaGuardDbContext(options);
+    }
+
     [Fact]
     public async Task PhWeatherService_ParsesBatchResponseClassifiesRainfallAndCaches()
     {
@@ -49,11 +59,12 @@ public class Phase12WeatherHelpBoardTests
     }
 
     [Fact]
-    public void HelpBoardService_SupportsCreateFilterResolveAndDelete()
+    public async Task HelpBoardService_SupportsEfCoreCreateFilterResolveAndDelete()
     {
-        var service = new HelpBoardService();
+        await using var db = CreateInMemoryDb();
+        var service = new HelpBoardService(db);
 
-        var rescue = service.CreateRequest(new CreateHelpRequestDto(
+        var rescue = await service.CreateRequestAsync(new CreateHelpRequestDto(
             Category: "Needs Rescue",
             Title: "Family stranded on 2nd floor",
             Details: "3 adults and 2 kids in Tumana, water waist deep",
@@ -61,27 +72,27 @@ public class Phase12WeatherHelpBoardTests
             ContactInfo: "0917-000-0000",
             Urgency: "Critical"));
 
-        var shelter = service.CreateRequest(new CreateHelpRequestDto(
+        var shelter = await service.CreateRequestAsync(new CreateHelpRequestDto(
             Category: "Offering Shelter",
             Title: "Dry hall open for evacuees",
             Details: "Space for 20 families with drinking water",
             City: "Quezon City",
             Urgency: "Normal"));
 
-        var all = service.GetActiveRequests();
+        var all = await service.GetActiveRequestsAsync();
         Assert.Equal(2, all.Count);
         Assert.Equal(rescue.Id, all[0].Id); // Critical sorted first
 
-        var onlyRescue = service.GetActiveRequests(category: "Needs Rescue", city: "Marikina");
+        var onlyRescue = await service.GetActiveRequestsAsync(category: "Needs Rescue", city: "Marikina");
         Assert.Single(onlyRescue);
 
-        var resolved = service.ResolveRequest(rescue.Id);
+        var resolved = await service.ResolveRequestAsync(rescue.Id);
         Assert.NotNull(resolved);
         Assert.Equal("Resolved", resolved!.Status);
 
-        Assert.Single(service.GetActiveRequests());
-        Assert.True(service.DeleteRequest(shelter.Id));
-        Assert.Empty(service.GetActiveRequests());
+        Assert.Single(await service.GetActiveRequestsAsync());
+        Assert.True(await service.DeleteRequestAsync(shelter.Id));
+        Assert.Empty(await service.GetActiveRequestsAsync());
     }
 
     private sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

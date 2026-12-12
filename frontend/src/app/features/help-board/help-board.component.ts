@@ -10,6 +10,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { HelpRequest } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
+import { SignalRService } from '../../core/services/signalr.service';
 
 @Component({
   selector: 'app-help-board',
@@ -184,6 +185,7 @@ import { FloodApiService } from '../../core/services/flood-api.service';
 })
 export class HelpBoardComponent implements OnInit {
   private readonly apiService = inject(FloodApiService);
+  private readonly signalrService = inject(SignalRService);
   private readonly destroyRef = inject(DestroyRef);
 
   public readonly filterCategories = ['All', 'Needs Rescue', 'Needs Supplies', 'Offering Shelter', 'Relief Drive'];
@@ -201,6 +203,22 @@ export class HelpBoardComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadRequests();
+    this.signalrService.helpBoardUpdate$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((entry) => {
+        if (entry.status !== 'Active') {
+          this.requests.update((list) => list.filter((r) => r.id !== entry.id));
+          return;
+        }
+        const activeFilter = this.selectedFilter();
+        if (activeFilter !== 'All' && entry.category !== activeFilter) {
+          return;
+        }
+        this.requests.update((list) => {
+          if (list.some((r) => r.id === entry.id)) return list;
+          return [entry, ...list];
+        });
+      });
   }
 
   public loadRequests(): void {

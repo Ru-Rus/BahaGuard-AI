@@ -50,3 +50,40 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
+
+/* Printable DRRMO Situation & Property Risk PDF Report Styles */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body,
+  .min-h-screen {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  section,
+  article,
+  div {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+
+  .bg-slate-950,
+  .bg-slate-900,
+  .bg-slate-900\/90,
+  .bg-slate-800 {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+  }
+
+  .text-white,
+  .text-slate-100,
+  .text-slate-200,
+  .text-slate-300 {
+    color: #0f172a !important;
+  }
+}
+

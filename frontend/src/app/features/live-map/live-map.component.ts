@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  HostListener,
   inject,
   OnInit,
   signal,
@@ -11,7 +12,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import * as L from 'leaflet';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
-import { EvacuationCenter, FloodReport, HazardType, IncidentSummary, LocationSearchResult, RegionalWeather, SeismicEvent, SourceTier, TrustedSource, VehicleType, WatchedPlace } from '../../core/models/flood-report.model';
+import { EvacuationCenter, FloodReport, HazardType, IncidentSummary, LocationSearchResult, OfficialAdvisory, RegionalWeather, SeismicEvent, SourceTier, TrustedSource, VehicleType, WatchedPlace } from '../../core/models/flood-report.model';
 import { FloodApiService } from '../../core/services/flood-api.service';
 import { GeolocationService, LandmarkPreset } from '../../core/services/geolocation.service';
 import { SignalRService } from '../../core/services/signalr.service';
@@ -155,6 +156,45 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
       @if (isOffline()) {
         <div class="absolute top-[58px] sm:top-[64px] left-0 right-0 z-30 bg-amber-600/95 text-slate-950 text-xs font-bold px-4 py-1.5 text-center shadow-lg">
           📡 {{ i18n.t('offlineBanner') }}
+        </div>
+      }
+
+      <!-- Collapsible Official PH Disaster Advisory Ticker -->
+      @if (!isEmbedMode() && !advisoryDismissed() && currentAdvisory(); as adv) {
+        <div
+          role="region"
+          aria-label="Official Philippine Disaster Advisory"
+          class="hidden sm:flex items-center gap-2 absolute bottom-14 left-14 z-20 max-w-md px-3 py-1.5 rounded-full bg-slate-900/95 backdrop-blur border border-amber-500/40 shadow-xl text-[11px] text-slate-100"
+        >
+          <span class="px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-extrabold text-[10px] shrink-0">
+            🏛️ {{ adv.agency }}
+          </span>
+          <button
+            type="button"
+            (click)="openAdvisory(adv)"
+            class="truncate text-left hover:text-cyan-300 font-semibold"
+            [title]="adv.title"
+          >
+            {{ adv.title }}
+          </button>
+          @if (officialAdvisories().length > 1) {
+            <button
+              type="button"
+              (click)="nextAdvisory()"
+              aria-label="Next official advisory"
+              class="text-slate-400 hover:text-white px-1 font-bold shrink-0"
+            >
+              ›
+            </button>
+          }
+          <button
+            type="button"
+            (click)="advisoryDismissed.set(true)"
+            aria-label="Dismiss advisory ticker"
+            class="text-slate-400 hover:text-white px-0.5 shrink-0"
+          >
+            ✕
+          </button>
         </div>
       }
 
@@ -1298,6 +1338,7 @@ export class LiveMapComponent implements OnInit {
     this.loadNearbyReports();
     this.loadTrendingHotspots();
     this.loadIncidentSummary();
+    this.loadOfficialAdvisories();
 
     // Support shareable deep-links (?incident=<id>)
     const incidentId = this.route.snapshot.queryParamMap.get('incident');
@@ -1310,6 +1351,56 @@ export class LiveMapComponent implements OnInit {
           error: () => { /* ignore invalid deep-link IDs */ }
         });
     }
+  }
+
+  public readonly officialAdvisories = signal<OfficialAdvisory[]>([]);
+  public readonly advisoryIndex = signal<number>(0);
+  public readonly advisoryDismissed = signal<boolean>(false);
+
+  public currentAdvisory(): OfficialAdvisory | null {
+    const list = this.officialAdvisories();
+    if (list.length === 0) return null;
+    return list[this.advisoryIndex() % list.length];
+  }
+
+  public nextAdvisory(): void {
+    const len = this.officialAdvisories().length;
+    if (len > 1) {
+      this.advisoryIndex.update((i) => (i + 1) % len);
+    }
+  }
+
+  public openAdvisory(adv: OfficialAdvisory): void {
+    if (adv.latitude && adv.longitude && this.map) {
+      this.map.flyTo([adv.latitude, adv.longitude], 15, { duration: 1.0 });
+      this.showToast(`🏛️ ${adv.agency}: ${adv.title}`);
+      return;
+    }
+    if (adv.sourceUrl && typeof window !== 'undefined') {
+      window.open(adv.sourceUrl, '_blank', 'noopener,noreferrer');
+    }
+  }
+
+  private loadOfficialAdvisories(): void {
+    this.apiService
+      .getOfficialAdvisories(8)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (items) => this.officialAdvisories.set(items),
+        error: () => { /* ignore non-critical advisory fetch error */ }
+      });
+  }
+
+  @HostListener('document:keydown.escape')
+  public closeAllModalsOnEscape(): void {
+    this.isToolsMenuOpen.set(false);
+    this.isSosModalOpen.set(false);
+    this.isWeatherOpen.set(false);
+    this.isGoBagOpen.set(false);
+    this.isPlacesDrawerOpen.set(false);
+    this.isFeedDrawerOpen.set(false);
+    this.isHotlinesOpen.set(false);
+    this.isReportModalOpen.set(false);
   }
 
   private initMap(): void {

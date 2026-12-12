@@ -31,7 +31,7 @@ import { FloodApiService } from '../../core/services/flood-api.service';
           </div>
         </div>
 
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1.5 no-print">
           <button
             type="button"
             (click)="setWindow(7)"
@@ -47,6 +47,13 @@ import { FloodApiService } from '../../core/services/flood-api.service';
             class="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-700"
           >
             30 Days
+          </button>
+          <button
+            type="button"
+            (click)="printReport()"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
+          >
+            🖨️ Print / PDF
           </button>
         </div>
       </header>
@@ -260,6 +267,12 @@ export class AnalyticsDashboardComponent implements OnInit {
         this.embedCopied.set(true);
         setTimeout(() => this.embedCopied.set(false), 2500);
       });
+    }
+  }
+
+  public printReport(): void {
+    if (typeof window !== 'undefined') {
+      window.print();
     }
   }
 

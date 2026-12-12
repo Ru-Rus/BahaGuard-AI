@@ -35,7 +35,17 @@ import { FloodApiService } from '../../core/services/flood-api.service';
           </a>
         </div>
 
-        <div class="flex items-center gap-2 sm:gap-3">
+        <div class="flex items-center gap-2 sm:gap-3 no-print">
+          @if (currentResult()) {
+            <button
+              type="button"
+              (click)="printReport()"
+              class="px-3 py-1.5 sm:px-3.5 sm:py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-xs font-bold text-white transition flex items-center gap-1.5 active:scale-95"
+            >
+              <span>🖨️</span>
+              <span>Print / PDF</span>
+            </button>
+          }
           <a
             routerLink="/"
             class="px-3 py-1.5 sm:px-3.5 sm:py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition border border-slate-700 flex items-center gap-1.5 active:scale-95"
@@ -314,5 +324,11 @@ export class PropertyAuditorComponent {
           console.error('Audit query error:', err);
         }
       });
+  }
+
+  public printReport(): void {
+    if (typeof window !== 'undefined') {
+      window.print();
+    }
   }
 }

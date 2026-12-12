@@ -2,7 +2,7 @@ import { Injectable, signal } from '@angular/core';
 import * as signalR from '@microsoft/signalr';
 import { Subject } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { FloodReport } from '../models/flood-report.model';
+import { FloodReport, HelpRequest } from '../models/flood-report.model';
 
 @Injectable({
   providedIn: 'root'
@@ -14,6 +14,7 @@ export class SignalRService {
   public readonly latestReport = signal<FloodReport | null>(null);
   public readonly newReport$ = new Subject<FloodReport>();
   public readonly trendingAlert$ = new Subject<FloodReport>();
+  public readonly helpBoardUpdate$ = new Subject<HelpRequest>();
 
   constructor() {
     this.initConnection();
@@ -45,6 +46,10 @@ export class SignalRService {
     this.hubConnection.on('ReceiveTrendingAlert', (report: FloodReport) => {
       console.log('SignalR: Received trending hotspot alert:', report);
       this.trendingAlert$.next(report);
+    });
+
+    this.hubConnection.on('ReceiveHelpBoardUpdate', (entry: HelpRequest) => {
+      this.helpBoardUpdate$.next(entry);
     });
 
     this.hubConnection.on('ReceiveReportStatusUpdate', (reportId: string, status: string) => {

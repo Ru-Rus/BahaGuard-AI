@@ -10,8 +10,20 @@ public interface IPhWeatherService
 
 public interface IHelpBoardService
 {
-    IReadOnlyList<HelpRequestDto> GetActiveRequests(string? category = null, string? city = null);
-    HelpRequestDto CreateRequest(CreateHelpRequestDto request);
-    HelpRequestDto? ResolveRequest(Guid id);
-    bool DeleteRequest(Guid id);
+    Task<IReadOnlyList<HelpRequestDto>> GetActiveRequestsAsync(
+        string? category = null,
+        string? city = null,
+        CancellationToken cancellationToken = default);
+
+    Task<HelpRequestDto> CreateRequestAsync(
+        CreateHelpRequestDto request,
+        CancellationToken cancellationToken = default);
+
+    Task<HelpRequestDto?> ResolveRequestAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> DeleteRequestAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
 }
