@@ -295,7 +295,7 @@ public class PropertyAuditService(
                     4. evacuationAndAccessAdvisory (walkability to LRT/MRT or main roads during heavy Habagat rainfall)
                     """;
 
-                var model = string.IsNullOrWhiteSpace(_options.Model) ? "gemini-2.5-flash" : _options.Model;
+                var model = string.IsNullOrWhiteSpace(_options.Model) ? "gemini-3.5-flash-lite" : _options.Model;
                 var url = $"{_options.BaseUrl.TrimEnd('/')}/models/{model}:generateContent?key={apiKey}";
 
                 var requestBody = new JsonObject

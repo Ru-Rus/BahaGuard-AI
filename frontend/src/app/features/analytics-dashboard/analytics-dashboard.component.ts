@@ -260,8 +260,8 @@ export class AnalyticsDashboardComponent implements OnInit {
   }
 
   public copyEmbedCode(): void {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://bahaguard.app';
-    const snippet = `<iframe src="${origin}/?embed=1" width="100%" height="560" style="border:0;border-radius:12px;" loading="lazy" title="BahaGuard AI Live PH Hazard Map"></iframe>`;
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://alistoph.emdev.cc';
+    const snippet = `<iframe src="${origin}/?embed=1" width="100%" height="560" style="border:0;border-radius:12px;" loading="lazy" title="AlistoPH Live PH Hazard Map"></iframe>`;
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(snippet).then(() => {
         this.embedCopied.set(true);

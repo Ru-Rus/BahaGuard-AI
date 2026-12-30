@@ -109,7 +109,7 @@ public class NewsFloodExtractor : INewsFloodExtractor
         string combinedText,
         CancellationToken cancellationToken)
     {
-        var model = string.IsNullOrWhiteSpace(_geminiOptions.Model) ? "gemini-2.5-flash" : _geminiOptions.Model;
+        var model = string.IsNullOrWhiteSpace(_geminiOptions.Model) ? "gemini-3.5-flash-lite" : _geminiOptions.Model;
         var url = $"{_geminiOptions.BaseUrl.TrimEnd('/')}/models/{model}:generateContent?key={_effectiveApiKey}";
 
         var prompt = $"""

@@ -78,7 +78,7 @@ public class GeminiFloodAnalyzer : IGeminiVisionService
         string? mimeType,
         CancellationToken cancellationToken)
     {
-        var model = string.IsNullOrWhiteSpace(_options.Model) ? "gemini-2.5-flash" : _options.Model;
+        var model = string.IsNullOrWhiteSpace(_options.Model) ? "gemini-3.5-flash-lite" : _options.Model;
         var url = $"{_options.BaseUrl.TrimEnd('/')}/models/{model}:generateContent?key={_effectiveApiKey}";
 
         var partsArray = new JsonArray

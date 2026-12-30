@@ -5,7 +5,7 @@ export const routes: Routes = [
     path: '',
     loadComponent: () =>
       import('./features/live-map/live-map.component').then((m) => m.LiveMapComponent),
-    title: 'BahaGuard AI - Metro Manila Live Flood Passability'
+    title: 'AlistoPH - Metro Manila Live Flood Passability'
   },
   {
     path: 'audit',
@@ -13,7 +13,7 @@ export const routes: Routes = [
       import('./features/property-auditor/property-auditor.component').then(
         (m) => m.PropertyAuditorComponent
       ),
-    title: 'BahaGuard AI - Multi-Hazard Property Risk Auditor'
+    title: 'AlistoPH - Multi-Hazard Property Risk Auditor'
   },
   {
     path: 'route-check',
@@ -21,7 +21,7 @@ export const routes: Routes = [
       import('./features/route-checker/route-checker.component').then(
         (m) => m.RouteCheckerComponent
       ),
-    title: 'BahaGuard AI - Commuter Safe Route Checker'
+    title: 'AlistoPH - Commuter Safe Route Checker'
   },
   {
     path: 'analytics',
@@ -29,7 +29,7 @@ export const routes: Routes = [
       import('./features/analytics-dashboard/analytics-dashboard.component').then(
         (m) => m.AnalyticsDashboardComponent
       ),
-    title: 'BahaGuard AI - Nationwide Incident Analytics & Open Data'
+    title: 'AlistoPH - Nationwide Incident Analytics & Open Data'
   },
   {
     path: 'help-board',
@@ -37,7 +37,7 @@ export const routes: Routes = [
       import('./features/help-board/help-board.component').then(
         (m) => m.HelpBoardComponent
       ),
-    title: 'BahaGuard AI - Community Relief & Rescue Board'
+    title: 'AlistoPH - Community Relief & Rescue Board'
   },
   {
     path: 'admin',
@@ -45,7 +45,7 @@ export const routes: Routes = [
       import('./features/admin-console/admin-console.component').then(
         (m) => m.AdminConsoleComponent
       ),
-    title: 'BahaGuard AI - Admin & Operations Console'
+    title: 'AlistoPH - Admin & Operations Console'
   },
   {
     path: '**',

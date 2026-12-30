@@ -44,7 +44,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
           </div>
           <div>
             <div class="flex items-center gap-1.5 sm:gap-2">
-              <h1 class="font-extrabold text-base sm:text-lg text-white tracking-tight">BahaGuard AI</h1>
+              <h1 class="font-extrabold text-base sm:text-lg text-white tracking-tight">AlistoPH</h1>
               <span class="px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold uppercase rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
                 <span class="sm:hidden">PH</span>
                 <span class="hidden sm:inline">Philippines</span>
@@ -148,7 +148,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
           rel="noopener"
           class="absolute top-3 left-3 z-30 px-3 py-1.5 rounded-full bg-slate-900/90 border border-cyan-500/40 text-xs font-bold text-cyan-300 shadow-lg"
         >
-          🌊 BahaGuard AI Live PH Map ↗
+          🌊 AlistoPH Live PH Map ↗
         </a>
       }
 
@@ -1495,7 +1495,7 @@ export class LiveMapComponent implements OnInit {
             }
           : {
               url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-              attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors • BahaGuard AI'
+              attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors • AlistoPH'
             };
 
     this.baseTileLayer = L.tileLayer(config.url, {
@@ -1829,7 +1829,7 @@ export class LiveMapComponent implements OnInit {
       : '';
     const hazardsLine = `Nearby Active Hazards: ${this.activeReports().length}\n`;
 
-    return `${header}\n${who}${note}GPS: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}\nMap: ${mapsLink}\n${shelterLine}${hazardsLine}Sent via BahaGuard AI`;
+    return `${header}\n${who}${note}GPS: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}\nMap: ${mapsLink}\n${shelterLine}${hazardsLine}Sent via AlistoPH`;
   }
 
   public shareSosStatus(): void {
