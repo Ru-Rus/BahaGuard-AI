@@ -2,7 +2,7 @@ import { Injectable, signal } from '@angular/core';
 import * as signalR from '@microsoft/signalr';
 import { Subject } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { FloodReport } from '../models/flood-report.model';
+import { FloodReport, HelpRequest } from '../models/flood-report.model';
 
 @Injectable({
   providedIn: 'root'
@@ -13,6 +13,9 @@ export class SignalRService {
   public readonly isConnected = signal<boolean>(false);
   public readonly latestReport = signal<FloodReport | null>(null);
   public readonly newReport$ = new Subject<FloodReport>();
+  public readonly trendingAlert$ = new Subject<FloodReport>();
+  public readonly helpBoardUpdate$ = new Subject<HelpRequest>();
+  public readonly reportStatusUpdate$ = new Subject<{ reportId: string; status: string }>();
 
   constructor() {
     this.initConnection();
@@ -25,7 +28,7 @@ export class SignalRService {
         transport: signalR.HttpTransportType.WebSockets | signalR.HttpTransportType.LongPolling
       })
       .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
-      .configureLogging(signalR.LogLevel.Information)
+      .configureLogging(environment.production ? signalR.LogLevel.Warning : signalR.LogLevel.Information)
       .build();
 
     this.registerEventHandlers();
@@ -41,8 +44,18 @@ export class SignalRService {
       this.newReport$.next(report);
     });
 
+    this.hubConnection.on('ReceiveTrendingAlert', (report: FloodReport) => {
+      console.log('SignalR: Received trending hotspot alert:', report);
+      this.trendingAlert$.next(report);
+    });
+
+    this.hubConnection.on('ReceiveHelpBoardUpdate', (entry: HelpRequest) => {
+      this.helpBoardUpdate$.next(entry);
+    });
+
     this.hubConnection.on('ReceiveReportStatusUpdate', (reportId: string, status: string) => {
       console.log(`SignalR: Report ${reportId} updated to ${status}`);
+      this.reportStatusUpdate$.next({ reportId, status });
     });
 
     this.hubConnection.onreconnecting(() => {

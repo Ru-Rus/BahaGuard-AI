@@ -7,6 +7,20 @@ public record PropertyAuditQuery(
     double RadiusMeters = 500
 );
 
+public record HazardRiskSummaryDto(
+    int IncidentsCount,
+    int RiskScore,      // 1 to 10
+    string RiskLevel    // "Low", "Moderate", "High", "Extreme"
+);
+
+public record HazardRiskBreakdownDto(
+    HazardRiskSummaryDto Flood,
+    HazardRiskSummaryDto Fire,
+    HazardRiskSummaryDto Landslide,
+    HazardRiskSummaryDto Earthquake,
+    HazardRiskSummaryDto Roadblock
+);
+
 public record PropertyAuditResponseDto(
     string Address,
     string ResolvedLocationName,
@@ -21,7 +35,8 @@ public record PropertyAuditResponseDto(
     double EstimatedRecedingTimeHours,
     VehicleVulnerabilityDto VehicleVulnerability,
     TenantDueDiligenceDto DueDiligenceReport,
-    DateTimeOffset AuditedAt
+    DateTimeOffset AuditedAt,
+    HazardRiskBreakdownDto? HazardBreakdown = null
 );
 
 public record VehicleVulnerabilityDto(

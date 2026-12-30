@@ -1,6 +1,8 @@
+using BahaGuard.Api.Security;
 using BahaGuard.Application.DTOs;
 using BahaGuard.Application.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace BahaGuard.Api.Controllers;
 
@@ -13,10 +15,14 @@ public class NewsAlertsController(
 {
     /// <summary>
     /// Triggers an immediate news and official disaster feed ingestion cycle.
-    /// Extracts flood incidents via Gemini 2.5 Flash, merges duplicates spatially, and broadcasts live pins.
+    /// Extracts multi-hazard incidents via Gemini 2.5 Flash, merges duplicates spatially, and broadcasts live pins.
     /// </summary>
     [HttpPost("ingest")]
+    [AdminApiKey]
+    [EnableRateLimiting("NewsIngestPolicy")]
     [ProducesResponseType(typeof(NewsIngestionResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> IngestFeeds(CancellationToken cancellationToken)
     {
         logger.LogInformation("Manual news feed ingestion cycle triggered via API.");
@@ -28,8 +34,12 @@ public class NewsAlertsController(
     /// Ingests a direct emergency alert string (e.g., MMDA bulletin, PAGASA warning, or webhook payload).
     /// </summary>
     [HttpPost("ingest-text")]
+    [AdminApiKey]
+    [EnableRateLimiting("NewsIngestPolicy")]
     [ProducesResponseType(typeof(FloodReportResponseDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> IngestDirectAlert(
         [FromBody] IngestAlertRequestDto request,
         CancellationToken cancellationToken)
@@ -61,9 +71,21 @@ public class NewsAlertsController(
     [ProducesResponseType(typeof(IReadOnlyList<FloodReportResponseDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetRecentOfficialAlerts(
         [FromQuery] int limit = 20,
+        [FromQuery] string? hazardType = null,
+        [FromQuery] string? sourceTier = null,
         CancellationToken cancellationToken = default)
     {
-        var alerts = await ingestionService.GetRecentOfficialAlertsAsync(limit, cancellationToken);
+        var alerts = await ingestionService.GetRecentOfficialAlertsAsync(limit, hazardType, sourceTier, cancellationToken);
         return Ok(alerts);
+    }
+
+    /// <summary>
+    /// Lists the official Philippine government agencies and accredited news outlets trusted by the ingestion engine.
+    /// </summary>
+    [HttpGet("sources")]
+    [ProducesResponseType(typeof(IReadOnlyList<TrustedSourceDto>), StatusCodes.Status200OK)]
+    public IActionResult GetTrustedSources()
+    {
+        return Ok(ingestionService.GetTrustedSources());
     }
 }

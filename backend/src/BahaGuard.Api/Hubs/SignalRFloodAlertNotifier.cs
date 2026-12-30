@@ -17,5 +17,10 @@ public class SignalRFloodAlertNotifier(IHubContext<FloodAlertHub, IFloodAlertCli
     {
         return hubContext.Clients.All.ReceiveReportStatusUpdate(reportId, status);
     }
+
+    public Task BroadcastTrendingAlertAsync(FloodReportResponseDto report, CancellationToken cancellationToken = default)
+    {
+        return hubContext.Clients.All.ReceiveTrendingAlert(report);
+    }
 }
 

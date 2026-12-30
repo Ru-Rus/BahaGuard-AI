@@ -54,6 +54,21 @@ public class ReportExpirationWorker(
                         }
                     }
                 }
+
+                // Also auto-expire community HelpBoardEntries past their 24h window
+                var expiredHelpEntries = await dbContext.HelpBoardEntries
+                    .Where(h => h.Status == "Active" && h.ExpiresAtUtc <= now)
+                    .ToListAsync(stoppingToken);
+
+                if (expiredHelpEntries.Count > 0)
+                {
+                    foreach (var entry in expiredHelpEntries)
+                    {
+                        entry.Status = "Expired";
+                    }
+                    await dbContext.SaveChangesAsync(stoppingToken);
+                    logger.LogInformation("Auto-expired {Count} community help board entries.", expiredHelpEntries.Count);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

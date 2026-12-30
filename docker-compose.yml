@@ -5,14 +5,15 @@ services:
     restart: unless-stopped
     environment:
       - ACCEPT_EULA=Y
-      - MSSQL_SA_PASSWORD=BahaGuard@2026!
-      - MSSQL_PID=Developer
+      - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD:-BahaGuard@2026!}
+      - MSSQL_PID=${MSSQL_PID:-Express}
+      - MSSQL_MEMORY_LIMIT_MB=${MSSQL_MEMORY_LIMIT_MB:-1024}
     ports:
       - "1433:1433"
     volumes:
       - sqlserver_data:/var/opt/mssql
     healthcheck:
-      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'BahaGuard@2026!' -C -Q 'SELECT 1' || exit 1"]
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -30,8 +31,17 @@ services:
       sqlserver:
         condition: service_healthy
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
-      - ConnectionStrings__DefaultConnection=Server=sqlserver,1433;Database=BahaGuardDb;User Id=sa;Password=BahaGuard@2026!;TrustServerCertificate=True;MultipleActiveResultSets=True;
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      - ConnectionStrings__DefaultConnection=${ConnectionStrings__DefaultConnection:-Server=sqlserver,1433;Database=BahaGuardDb;User Id=sa;Password=BahaGuard@2026!;TrustServerCertificate=True;MultipleActiveResultSets=True;}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - Gemini__Model=${Gemini__Model:-gemini-3.5-flash-lite}
+      - Gemini__TimeoutSeconds=${Gemini__TimeoutSeconds:-60}
+      - NewsFeeds__AutoIngestionEnabled=${NewsFeeds__AutoIngestionEnabled:-false}
+      - NewsFeeds__PollIntervalMinutes=${NewsFeeds__PollIntervalMinutes:-60}
+      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
+      - Alerts__DiscordWebhookUrl=${DISCORD_WEBHOOK_URL:-}
+      - Alerts__TelegramBotToken=${TELEGRAM_BOT_TOKEN:-}
+      - Alerts__TelegramChatId=${TELEGRAM_CHAT_ID:-}
     ports:
       - "5000:8080"
     volumes:

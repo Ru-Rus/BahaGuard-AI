@@ -76,15 +76,42 @@ builder.Services.AddRateLimiter(rateLimiterOptions =>
                 QueueLimit = 0
             });
     });
+
+    // Stricter rate limit for manual news ingestion triggers (5 requests/min per IP)
+    rateLimiterOptions.AddPolicy("NewsIngestPolicy", httpContext =>
+    {
+        var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: clientIp,
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+    });
+});
+
+// 4b. Response Compression (Brotli & Gzip for JSON, GeoJSON, CSV payloads)
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.MimeTypes = Microsoft.AspNetCore.ResponseCompression.ResponseCompressionDefaults.MimeTypes
+        .Concat(["application/geo+json", "text/csv"]);
 });
 
 var app = builder.Build();
 
-// 5. Forwarded headers for reverse proxies (Nginx, Docker, Cloudflare)
-app.UseForwardedHeaders(new ForwardedHeadersOptions
+// 5. Forwarded headers & response compression (trust reverse proxies like Docker Nginx / Cloudflare)
+var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-});
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 2
+};
+forwardedHeadersOptions.KnownIPNetworks.Clear();
+forwardedHeadersOptions.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeadersOptions);
+app.UseResponseCompression();
 
 // 6. Security Headers
 app.Use(async (context, next) =>
@@ -92,6 +119,8 @@ app.Use(async (context, next) =>
     context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
     context.Response.Headers.Append("X-Frame-Options", "DENY");
     context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
+    context.Response.Headers.Append("Permissions-Policy", "geolocation=(self), camera=(self), microphone=()");
+    context.Response.Headers.Append("X-Permitted-Cross-Domain-Policies", "none");
     await next();
 });
 
@@ -128,26 +157,96 @@ app.UseRateLimiter();
 app.MapControllers();
 app.MapHub<FloodAlertHub>("/hubs/flood-alerts");
 
-// Health check endpoint
-app.MapGet("/api/health", () => Results.Ok(new
+// Operational liveness & readiness telemetry endpoint
+app.MapGet("/api/health", async (
+    BahaGuard.Infrastructure.Data.BahaGuardDbContext db,
+    IConfiguration config,
+    CancellationToken ct) =>
 {
-    Status = "Healthy",
-    Service = "BahaGuard AI API",
-    Timestamp = DateTimeOffset.UtcNow,
-    Version = "1.0.0"
-}));
+    bool dbConnected = false;
+    int activeReportsCount = 0;
+    int cachedArticlesCount = 0;
+    DateTimeOffset? lastIngestedAt = null;
 
-// Auto-seed historical flood records for Property Risk Auditor
+    try
+    {
+        using var dbTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        dbTimeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+        var dbCt = dbTimeoutCts.Token;
+
+        dbConnected = await db.Database.CanConnectAsync(dbCt);
+        if (dbConnected)
+        {
+            var now = DateTimeOffset.UtcNow;
+            activeReportsCount = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(
+                db.FloodReports.Where(r => r.Status == "Active" && r.ExpiresAt > now), dbCt);
+            cachedArticlesCount = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.CountAsync(
+                db.IngestedArticles, dbCt);
+            lastIngestedAt = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
+                db.IngestedArticles
+                    .OrderByDescending(a => a.IngestedAt)
+                    .Select(a => (DateTimeOffset?)a.IngestedAt), dbCt);
+        }
+    }
+    catch
+    {
+        dbConnected = false;
+    }
+
+    bool geminiConfigured = !string.IsNullOrWhiteSpace(config["GEMINI_API_KEY"])
+        || !string.IsNullOrWhiteSpace(config["Gemini:ApiKey"])
+        || !string.IsNullOrWhiteSpace(config["Google:ApiKey"]);
+
+    var geminiModel = config["Gemini:Model"] ?? "gemini-3.5-flash-lite";
+
+    bool adminAuthConfigured = !string.IsNullOrWhiteSpace(config["Admin:ApiKey"])
+        || !string.IsNullOrWhiteSpace(config["ADMIN_API_KEY"])
+        || !string.IsNullOrWhiteSpace(config["Security:AdminApiKey"]);
+
+    return Results.Ok(new
+    {
+        Status = "Healthy",
+        Service = "AlistoPH API",
+        Timestamp = DateTimeOffset.UtcNow,
+        Version = "1.0.0",
+        AdminAuthConfigured = adminAuthConfigured,
+        Database = new
+        {
+            Connected = dbConnected,
+            Status = dbConnected ? "Connected" : "Unavailable",
+            ActiveReports = activeReportsCount,
+            ActiveReportsCount = activeReportsCount,
+            CachedArticlesCount = cachedArticlesCount,
+            LastIngestedAt = lastIngestedAt
+        },
+        Ai = new
+        {
+            GeminiConfigured = geminiConfigured,
+            Model = geminiModel
+        },
+        Gemini = new
+        {
+            Configured = geminiConfigured,
+            Model = geminiModel
+        }
+    });
+});
+
+// Auto-apply relational EF Core migrations & seed historical flood records for Property Risk Auditor
 using (var scope = app.Services.CreateScope())
 {
     try
     {
         var db = scope.ServiceProvider.GetRequiredService<BahaGuard.Infrastructure.Data.BahaGuardDbContext>();
+        if (Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.IsRelational(db.Database))
+        {
+            await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.MigrateAsync(db.Database);
+        }
         await BahaGuard.Infrastructure.Data.HistoricalDataSeeder.SeedHistoricalDataAsync(db);
     }
     catch (Exception ex)
     {
-        app.Logger.LogWarning(ex, "Historical flood data seeding skipped on startup.");
+        app.Logger.LogWarning(ex, "Database migration or historical flood data seeding skipped on startup.");
     }
 }
 

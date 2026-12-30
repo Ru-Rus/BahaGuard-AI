@@ -8,7 +8,8 @@ public record NewsAlertItem(
     string Description,
     string Source,
     DateTimeOffset PublishedAt,
-    string? Link = null
+    string? Link = null,
+    string? PublisherUrl = null
 );
 
 /// <summary>
@@ -39,7 +40,25 @@ public record ExtractedNewsFloodDto(
     bool PassableSuvJeepney,
     decimal ConfidenceScore,
     string Source,
-    string Summary
+    string Summary,
+    string HazardType = "Flood",
+    string SeverityLevel = "Moderate",
+    string? FireAlarmLevel = null,
+    double? Magnitude = null,
+    bool IsRoadBlocked = false,
+    string SourceTier = "AccreditedNews",
+    string? SourceDomain = null,
+    string? SourceUrl = null
+);
+
+/// <summary>
+/// Describes an accredited Philippine government agency or news outlet trusted by the ingestion engine.
+/// </summary>
+public record TrustedSourceDto(
+    string Name,
+    string Domain,
+    string Tier,
+    string Category
 );
 
 /// <summary>
@@ -53,5 +72,7 @@ public record NewsIngestionResultDto(
     int ItemsSkippedNonFlood,
     IReadOnlyList<FloodReportResponseDto> CreatedReports,
     IReadOnlyList<FloodReportResponseDto> MergedReports,
-    DateTimeOffset ProcessedAt
+    DateTimeOffset ProcessedAt,
+    int ItemsSkippedUntrusted = 0,
+    int ItemsSkippedAlreadyIngested = 0
 );

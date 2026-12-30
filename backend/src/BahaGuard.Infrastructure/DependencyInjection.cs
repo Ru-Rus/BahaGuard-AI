@@ -57,6 +57,13 @@ public static class DependencyInjection
 
         // Automated News & Official Alert Ingestion Services
         services.Configure<NewsFeedOptions>(configuration.GetSection(NewsFeedOptions.SectionName));
+        services.PostConfigure<NewsFeedOptions>(opts =>
+        {
+            opts.FeedUrls = opts.FeedUrls
+                .Where(u => !string.IsNullOrWhiteSpace(u))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        });
         services.AddHttpClient<INewsFeedReader, RssNewsFeedReader>((sp, client) =>
         {
             client.Timeout = TimeSpan.FromSeconds(20);
@@ -67,6 +74,43 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds > 0 ? options.TimeoutSeconds : 30);
         });
         services.AddScoped<INewsAlertIngestionService, NewsAlertIngestionService>();
+
+        // Nationwide Philippine Geocoding Service (Gazetteer + Cached Nominatim)
+        services.AddHttpClient<IPhGeocodingService, PhGeocodingService>((sp, client) =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(8);
+        });
+
+        // Nationwide Evacuation Centers & Nearest Safe Shelter Service
+        services.AddScoped<IEvacuationCenterService, BahaGuard.Application.Services.EvacuationCenterService>();
+
+        // Outbound Disaster Alert Webhooks (Discord / Telegram)
+        services.Configure<AlertWebhookOptions>(configuration.GetSection(AlertWebhookOptions.SectionName));
+        services.AddHttpClient<IAlertWebhookService, AlertWebhookService>((sp, client) =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+
+        // Live Philippine Seismic Feed Service (USGS GeoJSON PH Bounding Box)
+        services.AddHttpClient<ISeismicFeedService, SeismicFeedService>((sp, client) =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+
+        // Live Philippine Weather & Rainfall Telemetry (Open-Meteo Batched 6-Hub Feed)
+        services.AddHttpClient<IPhWeatherService, PhWeatherService>((sp, client) =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
+
+        // Community Relief & Shelter Assistance Board (SQL Server EF Core persisted)
+        services.AddScoped<IHelpBoardService, BahaGuard.Application.Services.HelpBoardService>();
+
+        // Official Philippine Disaster Advisory Feed (PAGASA / NDRRMC / PHIVOLCS / MMDA / BFP)
+        services.AddHttpClient<IOfficialAdvisoryService, OfficialAdvisoryService>((sp, client) =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(8);
+        });
 
         // Hosted Background Workers
         services.AddHostedService<ReportExpirationWorker>();
