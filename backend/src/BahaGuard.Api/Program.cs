@@ -197,7 +197,7 @@ app.MapGet("/api/health", async (
         || !string.IsNullOrWhiteSpace(config["Gemini:ApiKey"])
         || !string.IsNullOrWhiteSpace(config["Google:ApiKey"]);
 
-    var geminiModel = config["Gemini:Model"] ?? "gemini-2.5-flash";
+    var geminiModel = config["Gemini:Model"] ?? "gemini-3.5-flash-lite";
 
     bool adminAuthConfigured = !string.IsNullOrWhiteSpace(config["Admin:ApiKey"])
         || !string.IsNullOrWhiteSpace(config["ADMIN_API_KEY"])
@@ -206,9 +206,9 @@ app.MapGet("/api/health", async (
     return Results.Ok(new
     {
         Status = "Healthy",
-        Service = "BahaGuard AI API",
+        Service = "AlistoPH API",
         Timestamp = DateTimeOffset.UtcNow,
-        Version = "2.0.0",
+        Version = "1.0.0",
         AdminAuthConfigured = adminAuthConfigured,
         Database = new
         {

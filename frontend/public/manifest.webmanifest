@@ -1,6 +1,6 @@
 {
-  "name": "BahaGuard AI — Philippine Multi-Hazard Monitor",
-  "short_name": "BahaGuard AI",
+  "name": "AlistoPH — Philippine Multi-Hazard Monitor",
+  "short_name": "AlistoPH",
   "description": "Real-time nationwide Philippine flood, fire, landslide, earthquake, and roadblock intelligence powered by accredited sources and AI.",
   "start_url": "/",
   "display": "standalone",

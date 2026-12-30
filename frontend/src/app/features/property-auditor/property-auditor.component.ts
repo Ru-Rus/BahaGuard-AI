@@ -27,7 +27,7 @@ import { FloodApiService } from '../../core/services/flood-api.service';
               <span class="text-lg sm:text-xl">🌊</span>
             </div>
             <div>
-              <span class="font-extrabold text-sm sm:text-base tracking-tight">BahaGuard AI</span>
+              <span class="font-extrabold text-sm sm:text-base tracking-tight">AlistoPH</span>
               <span class="ml-1.5 sm:ml-2 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold uppercase rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
                 Auditor
               </span>

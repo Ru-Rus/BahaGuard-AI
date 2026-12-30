@@ -4,8 +4,8 @@ public class NewsFeedOptions
 {
     public const string SectionName = "NewsFeeds";
 
-    public int PollIntervalMinutes { get; set; } = 10;
-    public bool AutoIngestionEnabled { get; set; } = true;
+    public int PollIntervalMinutes { get; set; } = 60;
+    public bool AutoIngestionEnabled { get; set; } = false;
     public double DeduplicationRadiusMeters { get; set; } = 250.0;
     public bool IncludeMockFeedsInDevelopment { get; set; } = true;
 
